@@ -1,7 +1,7 @@
 <roblox xmlns:xmime="http://www.w3.org/2005/05/xmlmime" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="http://www.roblox.com/roblox.xsd" version="4">
 	<External>null</External>
 	<External>nil</External>
-	<Item class="Actor" referent="RBX169676D158B84EC0A7DEEBB18F12E761">
+	<Item class="Actor" referent="RBX032C4F622DF54911A49C98383E263957">
 		<Properties>
 			<BinaryString name="AttributesSerialize"></BinaryString>
 			<SecurityCapabilities name="Capabilities">0</SecurityCapabilities>
@@ -36,7 +36,7 @@
 			<BinaryString name="Tags"></BinaryString>
 			<OptionalCoordinateFrame name="WorldPivotData"></OptionalCoordinateFrame>
 		</Properties>
-		<Item class="LocalScript" referent="RBXBFA1E41237124A82AD7B47CB2A4442DA">
+		<Item class="LocalScript" referent="RBX087100D4B50243FF8BAC85282AC57398">
 			<Properties>
 				<BinaryString name="AttributesSerialize"></BinaryString>
 				<SecurityCapabilities name="Capabilities">0</SecurityCapabilities>
@@ -48,6 +48,8 @@
 				<string name="ScriptGuid">{045F42F6-30FD-4452-9BD3-CA1DA1171D68}</string>
 				<ProtectedString name="Source"><![CDATA[local p = plugin
 local Gui = require(script.Iris)
+local Gizmo = require(script.Gizmo)
+local G_Connection = Gizmo.Init()
 
 local Scanner = require(script.Scanner)
 
@@ -63,7 +65,6 @@ local DocketInfo = DockWidgetPluginGuiInfo.new(
 	300
 )
 
-
 local Toolbar = p:CreateToolbar("TerrainScanner")
 local Button = Toolbar:CreateButton("Window", "Open Window", "rbxassetid://3926305904")
 local Docket = p:CreateDockWidgetPluginGui("Docket", DocketInfo)
@@ -71,76 +72,132 @@ local Docket = p:CreateDockWidgetPluginGui("Docket", DocketInfo)
 local Frame = Instance.fromExisting(script.Frame)
 Frame.Parent = Docket
 
-
 local Connection
 
+-- States, do not touch...
+local IndicesPerFrame = Gui.State(1_000)
 local SampleExtents = Gui.State(0.5)
 local ShadowSamplingLimit = Gui.State(1)
 local Ambient = Gui.State(0.4)
+local LightIntensity = Gui.State(1)
 local SunColor = Gui.State(Color3.new(1,1,1))
 local Resolution = Gui.State(0.5)
-local RenderPlane = Gui.State("RenderPlane")
 local SunPart = Gui.State("Sun")
+local UpperHeightPlane = Gui.State(1000)
+local LowerHeightPlane = Gui.State(0)
+local SizePlane = Gui.State(Vector2.zero)
+local PositionPlane = Gui.State(Vector3.zero)
 
-local SunUnit = -Vector3.new(0, -1, 0)
+local Lighting = Scanner.lightingConfig(
+	Ambient, 
+	SunColor, 
+	-Vector3.new(0, -1, 0), 
+	1, 
+	1, 
+	1
+) -- Do not change, for me only...
 
-local Lighting = Scanner.lightingConfig(Ambient, SunColor, SunUnit, 1, 1)
-local n_scan = Scanner.new(Resolution:get(), Lighting)
+local n_scan = Scanner.new(
+	Resolution:get(), 
+	Lighting
+)
 
-Gui.UpdateGlobalConfig({
-	UseScreenGUIs = false,
-})
-Gui.Init(Frame)
+local ReflectionLine = Gizmo.Line:Create(CFrame.identity, 1000)
+ReflectionLine.Color3 = Color3.new(0.941176, 0.109804, 1)
 
-Gui.Disabled = true
+local SunPlaneGizmo = Gizmo.VolumeBox:Create(CFrame.identity, Vector3.new(100000, 1, 100000))
+SunPlaneGizmo.Color3 = Color3.new(1, 0.0627451, 0.0784314)
+SunPlaneGizmo.Transparency = 0.5
+SunPlaneGizmo.AlwaysOnTop = false
+
+local LowerPlane = Gizmo.VolumeBox:Create(CFrame.identity, Vector3.new(100000, 1, 100000))
+LowerPlane.Color3 = Color3.new(0.486275, 1, 0.145098)
+LowerPlane.Transparency = 0.5
+LowerPlane.AlwaysOnTop = false
+
+local UpperPlane = Gizmo.VolumeBox:Create(CFrame.identity, Vector3.new(100000, 1, 100000))
+UpperPlane.Color3 = Color3.new(0.486275, 1, 0.145098)
+UpperPlane.Transparency = 0.5
+UpperPlane.AlwaysOnTop = false
+
+do
+	Gui.UpdateGlobalConfig({
+		UseScreenGUIs = false,
+	})
+	Gui.Init(Frame)
+
+	Gui.Disabled = true
+	
+	Gizmo.SetEnabled(false)
+end
 
 Connection = Gui:Connect(function()
 	local window = Gui.Window({"Window", true, false, true, true, true, false, true})
-	Gui.TextWrapped({
+	Gui.Text({
 		[[
 How to use!
-Create 2 parts, one part as a 'plate' for your scan that you place under the scan area. The 2nd part is the sun,
-the LookVector or the general direction of this part, is used to calculate the shadows.
-		
-Note! If you wish to view the LookVector simply hit UPDATE after typing the name
-and it will automatically place a Arrow on the Sun part.
+Create a single part, call it whatever you want. The LookVector of this part is the direction of the sun.
+Once you've done this go to Configuration -> Sun Object Name, and set it to the name. 
+
+Once done hit update and a visualizer in red should appear showing the suns shadow direction. Another visualizer, a small line,
+will also appear. This line must be pointed up at all times, if it isn't your part is orientated in the wrong direction.
+This is the reflection line!
+
+Mess around the Plane Settings in order to get your LowerPlane under the object you want to scan, and set your upper plane height to
+whatever you want. If you want to remove the roofs of houses, do that! Or just set it to 10000
 ]]
-	})
-	Gui.TextWrapped({"ENSURE you hit, UPDATE, when you finish either messing with the plane part or settings below..."})
+	, true})
+	Gui.Text({"ENSURE you hit, UPDATE, when you finish either messing with the plane part or settings below...", true, Color3.new(0.384314, 1, 0.341176)})
 	Gui.Separator()
-	Gui.Text({"Worker Information: "})
-	Gui.Text({"Operation: " .. (n_scan.ready and "Waiting..." or "Busy...")})
-	Gui.Text({"Status: " .. n_scan.status})
-	Gui.Text({n_scan.current_response})
+	
+		Gui.Text({"Worker Information: "})
+		Gui.Indent()
+			Gui.Text({"Operation: " .. (n_scan.ready and "Waiting..." or "Busy...")})
+			Gui.Text({"Status: " .. n_scan.status})
+			Gui.Text({n_scan.current_response})
+		Gui.End()
 	Gui.Separator()
-	Gui.Text({"Lighting"})
-	Gui.InputNum({"SampleExtents", 0.05, 0, 10}, {number = SampleExtents})
-	Gui.InputNum({"ShadowSamplingLimit", 1, 0, 10}, {number = ShadowSamplingLimit})
-	Gui.InputNum({"Ambient", 0.05, 0, 1}, {number = Ambient})
-	Gui.InputColor3({"SunColor"}, {color = SunColor})
-	Gui.Text({"Settings"})
-	Gui.InputNum({"Resolution", 0.05, 0, 10000}, {number = Resolution})
-	Gui.InputText({"Render Plane Name"}, {text = RenderPlane})
-	Gui.InputText({"Sun Object Name"}, {text = SunPart})
+		Gui.CollapsingHeader("Lighting")
+			Gui.InputNum({"SampleExtents", 0.05, 0, 10}, {number = SampleExtents})
+			Gui.InputNum({"ShadowSamplingLimit", 1, 0, 10}, {number = ShadowSamplingLimit})
+			Gui.InputNum({"Ambient Shadow Intensity", 0.05, 0, 1}, {number = Ambient})
+			Gui.InputNum({"Light Intensity", 0.05, 0, 10}, {number = LightIntensity})
+			Gui.InputColor3({"SunColor"}, {color = SunColor})
+		Gui.End()
+	
+		Gui.CollapsingHeader("Plane Settings")
+			Gui.Text("Raycast start at Upper Plane and go to Lower plane! Use this to maybe get the inside of buildings...")
+			Gui.DragNum({"Upper Plane Height", 0.1, -1e10, 1e10}, {number = UpperHeightPlane})
+			Gui.DragNum({"Lower Plane Height", 0.1, -1e10, 1e10}, {number = LowerHeightPlane})
+			Gui.DragVector2({"Lower Plane Size", Vector2.one * 1, Vector2.zero, Vector2.one * 1e10}, {number = SizePlane})
+			Gui.DragVector3({"Lower Plane Position", nil,  -Vector3.one * 1e10, Vector3.one * 1e10}, {number = PositionPlane})
+		Gui.End()
+		Gui.CollapsingHeader("Configuration")
+			Gui.InputNum({"Resolution", 0.05, 0, 10000}, {number = Resolution})
+			Gui.InputNum({"Indices Per Frame", 1, 0, 10000}, {number = IndicesPerFrame})
+			Gui.InputText({"Sun Object Name"}, {text = SunPart})
+		Gui.End()
 	
 	if n_scan.ready then
-		if Gui.Button({"Start Scan"}).clicked() then
+		if Gui.Button({"START SCAN"}).clicked() then
 			task.defer(function()
 				local buff = n_scan:scan()
 				n_scan:upload_buffer(buff)
 			end)
 		end
 		
-		if Gui.Button({"Update"}).clicked() then
+		if Gui.Button({"UPDATE"}).clicked() then
 			task.defer(function()
-				local p1, p2 = workspace:FindFirstChild(RenderPlane:get()), workspace:FindFirstChild(SunPart:get()) 
-				if p1 and p2 then
+				local p1 = workspace:FindFirstChild(SunPart:get()) 
+				if p1 then
 					
-					n_scan:setPlane(p1)
+					
+					n_scan:setPlaneVector(LowerPlane.Transform.Position, LowerPlane.Size)
+					n_scan:setUpperPlane(PositionPlane:get().Y + LowerHeightPlane:get() + UpperHeightPlane:get())
 					
 					n_scan:resolution(Resolution:get())
 					
-					n_scan.lightingConfig.SunUnit = -p2.CFrame.LookVector
+					n_scan.lightingConfig.SunUnit = -p1.CFrame.LookVector
 					
 					n_scan.lightingConfig.Ambient = Ambient:get()
 					
@@ -148,17 +205,37 @@ and it will automatically place a Arrow on the Sun part.
 					
 					n_scan.lightingConfig.SampleExtents = SampleExtents:get()
 					
+					n_scan.lightingConfig.LightIntensity = LightIntensity:get()
+					
 					n_scan.lightingConfig.SunColor = SunColor:get()
-					if not p2:FindFirstChildOfClass("ConeHandleAdornment") then
-						local a = Instance.fromExisting(script.ConeHandleAdornment)
-						a.Adornee = p2
-						a.Parent = p2
-					end
+					
+					n_scan.indices_per_frame = IndicesPerFrame:get()
+					
+					local cf = CFrame.new(SunPlaneGizmo.Transform.Position) * (p1.CFrame - p1.CFrame.Position) :: CFrame
+					SunPlaneGizmo.Transform = cf
+					ReflectionLine.Transform = cf:Inverse()
+					
 				end
 				
 			end)
 		end
 	end
+	
+	do
+		local size = SizePlane:get()
+		size = Vector3.new(size.X == 0 and 1000 or size.X, 1, size.Y == 0 and 1000 or size.Y)
+			
+		local cf = CFrame.new(
+			PositionPlane:get() + Vector3.new(0, LowerHeightPlane:get(), 0)
+		)
+			
+		LowerPlane.Transform = cf
+		UpperPlane.Transform = cf + Vector3.new(0, UpperHeightPlane:get(), 0)
+		LowerPlane.Size = size
+		UpperPlane.Size = size
+		end
+
+	
 	
 	
 	Gui.End()
@@ -170,13 +247,14 @@ end)
 local function openWindow()
 	Gui.Disabled = false
 	Docket.Enabled = true
-	
+	Gizmo.SetEnabled(true)
 	Button:SetActive(true)
 end
 
 local function closeWindow()
 	Gui.Disabled = true
 	Docket.Enabled = false
+	Gizmo.SetEnabled(false)
 	Button:SetActive(false)
 end
 
@@ -196,6 +274,7 @@ end)
 Docket:BindToClose(function()
 	Gui.Disabled = true
 	Button:SetActive(false)
+	Gizmo.SetEnabled(false)
 	Docket.Enabled = false
 end)
 
@@ -205,6 +284,9 @@ plugin.Unloading:Connect(function()
 	Gui.Shutdown()
 	Docket.Enabled = false
 	Button:SetActive(false)
+	Gizmo.DoCleaning()
+	task.wait(0.5)
+	G_Connection:Disconnect()
 end)
 
 
@@ -214,7 +296,7 @@ end)
 				<int64 name="SourceAssetId">-1</int64>
 				<BinaryString name="Tags"></BinaryString>
 			</Properties>
-			<Item class="ModuleScript" referent="RBX0DFA9B60489341E19FAF157A541E4ED6">
+			<Item class="ModuleScript" referent="RBX34A88DA369154F9E976F16553D6DDAA7">
 				<Properties>
 					<BinaryString name="AttributesSerialize"></BinaryString>
 					<SecurityCapabilities name="Capabilities">0</SecurityCapabilities>
@@ -918,7 +1000,7 @@ return Iris
 					<int64 name="SourceAssetId">-1</int64>
 					<BinaryString name="Tags"></BinaryString>
 				</Properties>
-				<Item class="ModuleScript" referent="RBX5856DBCC0A2445FE9B948EA80A218C55">
+				<Item class="ModuleScript" referent="RBXBBE089AF24E84179B1203E846E122989">
 					<Properties>
 						<BinaryString name="AttributesSerialize"></BinaryString>
 						<SecurityCapabilities name="Capabilities">0</SecurityCapabilities>
@@ -3016,7 +3098,7 @@ end
 						<BinaryString name="Tags"></BinaryString>
 					</Properties>
 				</Item>
-				<Item class="ModuleScript" referent="RBX428E3B0BCE164EA79EEF85EC36AC9F3D">
+				<Item class="ModuleScript" referent="RBXD8B0627DE0184E78949A3788C2DF0C12">
 					<Properties>
 						<BinaryString name="AttributesSerialize"></BinaryString>
 						<SecurityCapabilities name="Capabilities">0</SecurityCapabilities>
@@ -3937,7 +4019,7 @@ end
 						<BinaryString name="Tags"></BinaryString>
 					</Properties>
 				</Item>
-				<Item class="ModuleScript" referent="RBX2C60CFCC33A9475683EA0289E4350446">
+				<Item class="ModuleScript" referent="RBX4F6A35FD0F0D4CE4A7497FD52501E28C">
 					<Properties>
 						<BinaryString name="AttributesSerialize"></BinaryString>
 						<SecurityCapabilities name="Capabilities">0</SecurityCapabilities>
@@ -3993,7 +4075,7 @@ return {}
 						<BinaryString name="Tags"></BinaryString>
 					</Properties>
 				</Item>
-				<Item class="ModuleScript" referent="RBXB903E383FEFA456FBD4D3203EE4E7015">
+				<Item class="ModuleScript" referent="RBX0000F2D814BF4A879F33DBF5823A989E">
 					<Properties>
 						<BinaryString name="AttributesSerialize"></BinaryString>
 						<SecurityCapabilities name="Capabilities">0</SecurityCapabilities>
@@ -4665,7 +4747,7 @@ return {}
 						<BinaryString name="Tags"></BinaryString>
 					</Properties>
 				</Item>
-				<Item class="ModuleScript" referent="RBXC93DF45274164C728C81A87F91F6F8DB">
+				<Item class="ModuleScript" referent="RBXEF4513B463694C63B01AA72162A333A0">
 					<Properties>
 						<BinaryString name="AttributesSerialize"></BinaryString>
 						<SecurityCapabilities name="Capabilities">0</SecurityCapabilities>
@@ -5199,7 +5281,7 @@ return {}
 						<BinaryString name="Tags"></BinaryString>
 					</Properties>
 				</Item>
-				<Item class="ModuleScript" referent="RBX3C1693A6BFB44EFD8714DCDFE6E048B9">
+				<Item class="ModuleScript" referent="RBXD06A3F0C4B63437695FF16AD78235CF7">
 					<Properties>
 						<BinaryString name="AttributesSerialize"></BinaryString>
 						<SecurityCapabilities name="Capabilities">0</SecurityCapabilities>
@@ -5516,7 +5598,7 @@ return TemplateConfig
 						<BinaryString name="Tags"></BinaryString>
 					</Properties>
 				</Item>
-				<Item class="ModuleScript" referent="RBX31F423D9E48744D8B33F9BEDF93D58FE">
+				<Item class="ModuleScript" referent="RBX328CA32C68F5413CAEBAF3D772C4FA70">
 					<Properties>
 						<BinaryString name="AttributesSerialize"></BinaryString>
 						<SecurityCapabilities name="Capabilities">0</SecurityCapabilities>
@@ -7440,7 +7522,7 @@ end
 						<BinaryString name="Tags"></BinaryString>
 					</Properties>
 				</Item>
-				<Item class="ModuleScript" referent="RBXD53C826F086C4E5D8283B131FC51F4A6">
+				<Item class="ModuleScript" referent="RBX4F05D5983A5B48718F1813AD2EB67B03">
 					<Properties>
 						<BinaryString name="AttributesSerialize"></BinaryString>
 						<SecurityCapabilities name="Capabilities">0</SecurityCapabilities>
@@ -7900,7 +7982,7 @@ end
 						<int64 name="SourceAssetId">-1</int64>
 						<BinaryString name="Tags"></BinaryString>
 					</Properties>
-					<Item class="ModuleScript" referent="RBX33A7D825FC1A48DF980B5B36E3497285">
+					<Item class="ModuleScript" referent="RBX51C8C74994A743F6A0C3B081AFEC9178">
 						<Properties>
 							<BinaryString name="AttributesSerialize"></BinaryString>
 							<SecurityCapabilities name="Capabilities">0</SecurityCapabilities>
@@ -8006,7 +8088,7 @@ end
 							<BinaryString name="Tags"></BinaryString>
 						</Properties>
 					</Item>
-					<Item class="ModuleScript" referent="RBX5514D2720AC3498E8F6FE4E987A2518F">
+					<Item class="ModuleScript" referent="RBXA5ED3E0C88934855B7C9D80EF4682684">
 						<Properties>
 							<BinaryString name="AttributesSerialize"></BinaryString>
 							<SecurityCapabilities name="Capabilities">0</SecurityCapabilities>
@@ -8137,7 +8219,7 @@ end
 							<BinaryString name="Tags"></BinaryString>
 						</Properties>
 					</Item>
-					<Item class="ModuleScript" referent="RBXF7A5BCC86E3F4B9D902F6165A42B47E4">
+					<Item class="ModuleScript" referent="RBX17AF3BF9800746B8B603834983B59AB2">
 						<Properties>
 							<BinaryString name="AttributesSerialize"></BinaryString>
 							<SecurityCapabilities name="Capabilities">0</SecurityCapabilities>
@@ -8645,7 +8727,7 @@ end
 							<BinaryString name="Tags"></BinaryString>
 						</Properties>
 					</Item>
-					<Item class="ModuleScript" referent="RBX2AEBEDE2281E4FB5B9963BEDB21F84AC">
+					<Item class="ModuleScript" referent="RBX07B75F2214954F36ADCFA84C51C1A08C">
 						<Properties>
 							<BinaryString name="AttributesSerialize"></BinaryString>
 							<SecurityCapabilities name="Capabilities">0</SecurityCapabilities>
@@ -8813,7 +8895,7 @@ end
 							<BinaryString name="Tags"></BinaryString>
 						</Properties>
 					</Item>
-					<Item class="ModuleScript" referent="RBX7A39E5CEA7894423B6BD449401F57794">
+					<Item class="ModuleScript" referent="RBXE7B63956F88241BAA49BB0046B008145">
 						<Properties>
 							<BinaryString name="AttributesSerialize"></BinaryString>
 							<SecurityCapabilities name="Capabilities">0</SecurityCapabilities>
@@ -8983,7 +9065,7 @@ end
 							<BinaryString name="Tags"></BinaryString>
 						</Properties>
 					</Item>
-					<Item class="ModuleScript" referent="RBXB936C79643394CF5A2396F07846DE4C9">
+					<Item class="ModuleScript" referent="RBX7FB496C0B6B140DE8E44E57174278A03">
 						<Properties>
 							<BinaryString name="AttributesSerialize"></BinaryString>
 							<SecurityCapabilities name="Capabilities">0</SecurityCapabilities>
@@ -10386,7 +10468,7 @@ end
 							<BinaryString name="Tags"></BinaryString>
 						</Properties>
 					</Item>
-					<Item class="ModuleScript" referent="RBX9DBA1F478C244682BFB9EEC84F18BC72">
+					<Item class="ModuleScript" referent="RBX8516B16E2A6748538B70953C9B533EA2">
 						<Properties>
 							<BinaryString name="AttributesSerialize"></BinaryString>
 							<SecurityCapabilities name="Capabilities">0</SecurityCapabilities>
@@ -11005,7 +11087,7 @@ end
 							<BinaryString name="Tags"></BinaryString>
 						</Properties>
 					</Item>
-					<Item class="ModuleScript" referent="RBX9999348FAEEC4A45BB6302008A7A2893">
+					<Item class="ModuleScript" referent="RBXAA3D02844E514A6494FD30A1882EE636">
 						<Properties>
 							<BinaryString name="AttributesSerialize"></BinaryString>
 							<SecurityCapabilities name="Capabilities">0</SecurityCapabilities>
@@ -11666,7 +11748,7 @@ end
 							<BinaryString name="Tags"></BinaryString>
 						</Properties>
 					</Item>
-					<Item class="ModuleScript" referent="RBXCE616524F4B74A818B7AED611A8D6554">
+					<Item class="ModuleScript" referent="RBX64244D48C769412E84AEBDAAD9F19F54">
 						<Properties>
 							<BinaryString name="AttributesSerialize"></BinaryString>
 							<SecurityCapabilities name="Capabilities">0</SecurityCapabilities>
@@ -11808,7 +11890,7 @@ end
 							<BinaryString name="Tags"></BinaryString>
 						</Properties>
 					</Item>
-					<Item class="ModuleScript" referent="RBXC93998FAAC664D8A895DF387778015CA">
+					<Item class="ModuleScript" referent="RBX2C1FFDF1B1764CC4BF1931A1294BF4DB">
 						<Properties>
 							<BinaryString name="AttributesSerialize"></BinaryString>
 							<SecurityCapabilities name="Capabilities">0</SecurityCapabilities>
@@ -11962,7 +12044,7 @@ end
 							<BinaryString name="Tags"></BinaryString>
 						</Properties>
 					</Item>
-					<Item class="ModuleScript" referent="RBXD4ACBC7DDEFA46E994F16311E7B489EA">
+					<Item class="ModuleScript" referent="RBX7C45F298B5EB4257B669B8D4D91000C9">
 						<Properties>
 							<BinaryString name="AttributesSerialize"></BinaryString>
 							<SecurityCapabilities name="Capabilities">0</SecurityCapabilities>
@@ -12309,7 +12391,7 @@ end
 							<BinaryString name="Tags"></BinaryString>
 						</Properties>
 					</Item>
-					<Item class="ModuleScript" referent="RBX15EFBCF44DBD448FA5F4BA97ABA75418">
+					<Item class="ModuleScript" referent="RBX4FEFEE5ED018454B80AEBC5CA4CA3F68">
 						<Properties>
 							<BinaryString name="AttributesSerialize"></BinaryString>
 							<SecurityCapabilities name="Capabilities">0</SecurityCapabilities>
@@ -12956,7 +13038,7 @@ end
 							<BinaryString name="Tags"></BinaryString>
 						</Properties>
 					</Item>
-					<Item class="ModuleScript" referent="RBXD549FDB8D1AA4CB7BB245DF6A00B1A5A">
+					<Item class="ModuleScript" referent="RBX7DC1CDCC78CB466ABAABF89F51C43951">
 						<Properties>
 							<BinaryString name="AttributesSerialize"></BinaryString>
 							<SecurityCapabilities name="Capabilities">0</SecurityCapabilities>
@@ -13103,7 +13185,7 @@ end
 							<BinaryString name="Tags"></BinaryString>
 						</Properties>
 					</Item>
-					<Item class="ModuleScript" referent="RBXAC503A4055B742CA83E01C42FF668F13">
+					<Item class="ModuleScript" referent="RBX7BE7656F80D442768F173C40631BEBF2">
 						<Properties>
 							<BinaryString name="AttributesSerialize"></BinaryString>
 							<SecurityCapabilities name="Capabilities">0</SecurityCapabilities>
@@ -13412,7 +13494,7 @@ end
 							<BinaryString name="Tags"></BinaryString>
 						</Properties>
 					</Item>
-					<Item class="ModuleScript" referent="RBXE09CEC56A81D49B494CF1C4EA776DD0C">
+					<Item class="ModuleScript" referent="RBX97312CB0AA5749A6AFEB5352AC821373">
 						<Properties>
 							<BinaryString name="AttributesSerialize"></BinaryString>
 							<SecurityCapabilities name="Capabilities">0</SecurityCapabilities>
@@ -14505,7 +14587,7 @@ end
 					</Item>
 				</Item>
 			</Item>
-			<Item class="ModuleScript" referent="RBX1C574A8791384B9987E45A2CA06E6F81">
+			<Item class="ModuleScript" referent="RBX5D22EE3F0DD54DFCB11CCF1E50555B64">
 				<Properties>
 					<BinaryString name="AttributesSerialize"></BinaryString>
 					<SecurityCapabilities name="Capabilities">0</SecurityCapabilities>
@@ -14540,7 +14622,8 @@ type LightingConfig = {
 	SunColor: Color3,
 	SunUnit: Vector3,
 	ShadowSampleRate: number,
-	SampleExtents: number
+	SampleExtents: number,
+	LightIntensity: number
 }
 
 function module.planeConfig(
@@ -14562,14 +14645,16 @@ function module.lightingConfig(
 	suncolor: Color3, 
 	sununit: Vector3, 
 	shadowsamples: number, 
-	sampleextents: number
+	sampleextents: number,
+	lightintensity: number
 ) : LightingConfig
 	return {
 		Ambient = ambient,
 		SunUnit = sununit,
 		SunColor = suncolor,
 		ShadowSampleRate = shadowsamples,
-		SampleExtents = sampleextents
+		SampleExtents = sampleextents,
+		LightIntensity = lightintensity
 	}
 end
 
@@ -14578,6 +14663,8 @@ function module.new(base_resolution: number, lightingConfig : LightingConfig)
 	self.base_resolution = base_resolution
 	self.lightingConfig = lightingConfig
 	self.exclusion = {workspace.Baseplate, workspace.Terrain}
+	self.indices_per_frame = 500
+	self.upperPlane = 1000
 	-- DO NOT CHANGE THESE
 	self.status = StatusDict.Idle
 	self.ready = true
@@ -14586,8 +14673,16 @@ function module.new(base_resolution: number, lightingConfig : LightingConfig)
 	return setmetatable(self, {__index = module})
 end
 
+function module:setUpperPlane(height: number)
+	self.upperPlane = height
+end
+
 function module:setPlane(plane: BasePart)
 	self.planeConfig = module.planeConfig(self.base_resolution, plane.Size, plane.Position - (plane.Size * 0.5))
+end
+
+function module:setPlaneVector(position, size)
+	self.planeConfig = module.planeConfig(self.base_resolution, size, position - (size * 0.5))
 end
 
 -- Random bilinear sampling of a couple shadow points
@@ -14601,7 +14696,7 @@ function module:_shadowBilinear(ray: RaycastResult, cast_info, shade: number?) -
 			(math.random()-config.SampleExtents)*0.2, 0, (math.random()-config.SampleExtents)*0.2
 		)
 		local rayOrigin = ray.Position + ray.Normal * 0.01 + offset
-		local rayResult = workspace:Raycast(rayOrigin, self.lightingConfig.SunUnit * 1000, cast_info)
+		local rayResult = workspace:Raycast(rayOrigin, self.lightingConfig.SunUnit * 1e10, cast_info)
 		if rayResult and rayResult.Position.Y > ray.Position.Y + 0.05 then
 			occlusion = occlusion + 1
 		end
@@ -14612,7 +14707,7 @@ end
 -- Compute the color of a point given the normal, the lighting config, and the raycast result
 function module:_computeColor(base: Color3, normal: Vector3, shade: number)
 	local config = self.lightingConfig
-	local brightness = math.max(config.Ambient, normal:Dot(config.SunUnit) * shade) 
+	local brightness = math.min(math.max(config.Ambient, normal:Dot(config.SunUnit) * shade * config.LightIntensity), 1)
 	return Color3.new(
 		base.R * config.SunColor.R * brightness,
 		base.G * config.SunColor.G * brightness,
@@ -14674,40 +14769,43 @@ function module:removeExclusion(object)
 end
 
 function module:scan() : buffer?
+	
 	if not self.planeConfig  or not self.gridX then return end
 	if not self.ready then warn(self.status) return end
 	self.ready = false
 	self.status = StatusDict.BufferInProg
+	
+	local l_size = self.gridX * self.gridZ
 
 	local raycastParams = self:getRaycastParams()
 	local plane = self.planeConfig
 	local lighting = self.lightingConfig
-	local n_buffer = buffer.create(self.gridX * self.gridZ * 4)
+	local n_buffer = buffer.create(l_size * 4)
 	local dd = 0
-	for i=1, self.gridX * self.gridZ do
+	
+	local re_use_cast = RaycastParams.new()
+	re_use_cast.FilterType = Enum.RaycastFilterType.Exclude
+	
+	for i=1, l_size do
 		local x = (i - 1) % self.gridX
 		local z = (i - 1) // self.gridX
 
-		local NePos = plane.Origin + Vector3.new(x * plane.Resolution, 100, z * plane.Resolution)
-		if i % 1_000 == 0 then
+		local NePos = plane.Origin + Vector3.new(x * plane.Resolution, self.upperPlane, z * plane.Resolution)
+		if i % self.indices_per_frame == 0 then
 			dd += 1
-			self.current_response = ((dd * 500) / (self.gridX * self.gridZ)) * 100
+			self.current_response = ((dd * 500) / (l_size)) * 100
 			task.wait() 
 		end
 
-
-		local g_cast = workspace:Raycast(NePos, Vector3.new(0, -1000, 0), raycastParams)
+		local g_cast = workspace:Raycast(NePos, Vector3.new(0, -1e10, 0), raycastParams)
 		if g_cast then
 			if g_cast.Instance:IsA("BasePart") then
-				local cast = RaycastParams.new()
-				cast.FilterDescendantsInstances = {workspace["Terrain"], workspace.Baseplate, g_cast.Instance}
-				cast.FilterType = Enum.RaycastFilterType.Exclude
-
+				re_use_cast.FilterDescendantsInstances = {workspace["Terrain"], workspace.Baseplate, g_cast.Instance}
 				local pixelIndex = ((z * self.gridX) + x) * 4
 
 				local Color = g_cast.Instance.Color
-				local Nearby = self:_bilinearInterpolation(NePos, Vector3.new(0, -1000, 0), cast)
-				local NewColor = self:_computeColor(Color, g_cast.Normal, self:_shadowBilinear(g_cast, cast, 4))
+				local Nearby = self:_bilinearInterpolation(NePos, Vector3.new(0, -1e10, 0), re_use_cast)
+				local NewColor = self:_computeColor(Color, g_cast.Normal, self:_shadowBilinear(g_cast, re_use_cast, 4))
 				if Nearby then
 					NewColor = NewColor:Lerp(Nearby, 0.5) -- Bilinear Interpolation final thing
 				end
@@ -14777,7 +14875,3047 @@ return module
 					<BinaryString name="Tags"></BinaryString>
 				</Properties>
 			</Item>
-			<Item class="Frame" referent="RBX5DBA67F387014E84854C62348E791BA2">
+			<Item class="ModuleScript" referent="RBX36AD14C58F2A4D79A6AD35C7E1D3CC56">
+				<Properties>
+					<BinaryString name="AttributesSerialize"></BinaryString>
+					<SecurityCapabilities name="Capabilities">0</SecurityCapabilities>
+					<bool name="DefinesCapabilities">false</bool>
+					<Content name="LinkedSource"><null></null></Content>
+					<string name="Name">Gizmo</string>
+					<string name="ScriptGuid">{E7C7AECE-74E7-46B0-9465-1ACD07489A1A}</string>
+					<ProtectedString name="Source"><![CDATA[--!nocheck
+
+-- CeiveImGizmo
+-- https://github.com/JakeyWasTaken/CeiveImGizmo
+
+local RunService = game:GetService("RunService")
+local TweenService = game:GetService("TweenService")
+local Terrain = workspace:WaitForChild("Terrain")
+local TargetParent = workspace:WaitForChild("Terrain") -- Change this if you wish to have gizmos under a different location, e.g CoreGui
+
+assert(Terrain, "No terrain object found under workspace")
+assert(TargetParent, "No target parent found.")
+
+local AOTWireframeHandle: WireframeHandleAdornment = TargetParent:FindFirstChild("AOTGizmoAdornment")
+local WireframeHandle: WireframeHandleAdornment = TargetParent:FindFirstChild("GizmoAdornment")
+
+if not AOTWireframeHandle then
+	AOTWireframeHandle = Instance.new("WireframeHandleAdornment")
+	AOTWireframeHandle.Adornee = Terrain
+	AOTWireframeHandle.ZIndex = 1
+	AOTWireframeHandle.AlwaysOnTop = true
+	AOTWireframeHandle.Name = "AOTGizmoAdornment"
+	AOTWireframeHandle.Parent = TargetParent
+end
+
+if not WireframeHandle then
+	WireframeHandle = Instance.new("WireframeHandleAdornment")
+	WireframeHandle.Adornee = Terrain
+	WireframeHandle.ZIndex = 1
+	WireframeHandle.AlwaysOnTop = false
+	WireframeHandle.Name = "GizmoAdornment"
+	WireframeHandle.Parent = TargetParent
+end
+
+local Gizmos = script:WaitForChild("Gizmos")
+
+local ActiveObjects = {}
+local RetainObjects = {}
+local Debris = {}
+local Tweens = {}
+local PropertyTable = { AlwaysOnTop = true, Color3 = Color3.fromRGB(13, 105, 172), Transparency = 0 } -- Defaults
+local Pool = {}
+
+local CleanerScheduled = false
+
+local function Retain(Gizmo, GizmoProperties)
+	table.insert(RetainObjects, { Gizmo, GizmoProperties })
+end
+
+local function Register(object)
+	object.Parent = TargetParent
+	table.insert(ActiveObjects, object)
+end
+
+local function Release(object)
+	local ClassName = object.ClassName
+
+	if not Pool[ClassName] then
+		Pool[ClassName] = {}
+	end
+
+	object:Remove()
+	table.insert(Pool[ClassName], object)
+end
+
+local function Request(ClassName)
+	if not Pool[ClassName] then
+		return Instance.new(ClassName)
+	end
+
+	local Object = table.remove(Pool[ClassName])
+
+	if not Object then
+		return Instance.new(ClassName)
+	end
+
+	return Object
+end
+
+local function Lerp(a, b, t)
+	return a + (b - a) * t
+end
+
+local function deepCopy(original)
+	local copy = {}
+	for k, v in pairs(original) do
+		if type(v) == "table" then
+			v = deepCopy(v)
+		end
+		copy[k] = v
+	end
+	return copy
+end
+
+-- Types
+
+type IRay = {
+	Draw: (self: IRay, Origin: Vector3, End: Vector3) -> (),
+	Create: (
+		self: IRay,
+		Origin: Vector3,
+		End: Vector3
+	) -> { Origin: Vector3, End: Vector3, Color3: Color3, AlwaysOnTop: boolean, Transparency: number },
+}
+
+type IBox = {
+	Draw: (self: IBox, Transform: CFrame, Size: Vector3, DrawTriangles: boolean) -> (),
+	Create: (
+		self: IBox,
+		Transform: CFrame,
+		Size: Vector3,
+		DrawTriangles: boolean
+	) -> {
+		Transform: CFrame,
+		Size: Vector3,
+		DrawTriangles: boolean,
+		Color3: Color3,
+		AlwaysOnTop: boolean,
+		Transparency: number,
+		Enabled: boolean,
+		Destroy: boolean,
+	},
+}
+
+type IPlane = {
+	Draw: (self: IPlane, Position: Vector3, Normal: Vector3, Size: Vector3) -> (),
+	Create: (
+		self: IPlane,
+		Position: Vector3,
+		Normal: Vector3,
+		Size: Vector3
+	) -> {
+		Position: Vector3,
+		Normal: Vector3,
+		Size: Vector3,
+		DrawTriangles: boolean,
+		Color3: Color3,
+		AlwaysOnTop: boolean,
+		Transparency: number,
+		Enabled: boolean,
+		Destroy: boolean,
+	},
+}
+
+type IWedge = {
+	Draw: (self: IWedge, Transform: CFrame, Size: Vector3, DrawTriangles: boolean) -> (),
+	Create: (
+		self: IWedge,
+		Transform: CFrame,
+		Size: Vector3,
+		DrawTriangles: boolean
+	) -> {
+		Transform: CFrame,
+		Size: Vector3,
+		DrawTriangles: boolean,
+		Color3: Color3,
+		AlwaysOnTop: boolean,
+		Transparency: number,
+		Enabled: boolean,
+		Destroy: boolean,
+	},
+}
+
+type ICircle = {
+	Draw: (self: ICircle, Transform: CFrame, Radius: number, Subdivisions: number, Angle: number, ConnectToStart: boolean?) -> (),
+	Create: (
+		self: ICircle,
+		Transform: CFrame,
+		Radius: number,
+		Subdivisions: number,
+		Angle: number,
+		ConnectToStart: boolean?
+	) -> {
+		Transform: CFrame,
+		Radius: number,
+		Subdivisions: number,
+		ConnectToStart: boolean?,
+		Color3: Color3,
+		AlwaysOnTop: boolean,
+		Transparency: number,
+		Enabled: boolean,
+		Destroy: boolean,
+	},
+}
+
+type ISphere = {
+	Draw: (self: ISphere, Transform: CFrame, Radius: number, Subdivisions: number, Angle: number) -> (),
+	Create: (
+		self: ISphere,
+		Transform: CFrame,
+		Radius: number,
+		Subdivisions: number,
+		Angle: number
+	) -> {
+		Transform: CFrame,
+		Radius: number,
+		Subdivisions: number,
+		Angle: number,
+		Color3: Color3,
+		AlwaysOnTop: boolean,
+		Transparency: number,
+		Enabled: boolean,
+		Destroy: boolean,
+	},
+}
+
+type ICylinder = {
+	Draw: (self: ICylinder, Transform: CFrame, Radius: number, Length: number, Subdivisions: number) -> (),
+	Create: (
+		self: ICylinder,
+		Transform: CFrame,
+		Radius: number,
+		Length: number,
+		Subdivisions: number
+	) -> {
+		Transform: CFrame,
+		Radius: number,
+		Length: number,
+		Subdivisions: number,
+		Color3: Color3,
+		AlwaysOnTop: boolean,
+		Transparency: number,
+		Enabled: boolean,
+		Destroy: boolean,
+	},
+}
+
+type ICapsule = {
+	Draw: (self: ICapsule, Transform: CFrame, Radius: number, Length: number, Subdivisions: number) -> (),
+	Create: (
+		self: ICapsule,
+		Transform: CFrame,
+		Radius: number,
+		Length: number,
+		Subdivisions: number
+	) -> {
+		Transform: CFrame,
+		Radius: number,
+		Length: number,
+		Subdivisions: number,
+		Color3: Color3,
+		AlwaysOnTop: boolean,
+		Transparency: number,
+		Enabled: boolean,
+		Destroy: boolean,
+	},
+}
+
+type ICone = {
+	Draw: (self: ICone, Transform: CFrame, Radius: number, Length: number, Subdivisions: number) -> (),
+	Create: (
+		self: ICone,
+		Transform: CFrame,
+		Radius: number,
+		Length: number,
+		Subdivisions: number
+	) -> {
+		Transform: CFrame,
+		Radius: number,
+		Length: number,
+		Subdivisions: number,
+		Color3: Color3,
+		AlwaysOnTop: boolean,
+		Transparency: number,
+		Enabled: boolean,
+		Destroy: boolean,
+	},
+}
+
+type IArrow = {
+	Draw: (self: IArrow, Origin: Vector3, End: Vector3, Radius: number, Length: number, Subdivisions: number) -> (),
+	Create: (
+		self: IArrow,
+		Origin: Vector3,
+		End: Vector3,
+		Radius: number,
+		Length: number,
+		Subdivisions: number
+	) -> {
+		Origin: Vector3,
+		End: Vector3,
+		Radius: number,
+		Length: number,
+		Subdivisions: number,
+		Color3: Color3,
+		AlwaysOnTop: boolean,
+		Transparency: number,
+		Enabled: boolean,
+		Destroy: boolean,
+	},
+}
+
+type IMesh = {
+	Draw: (self: IMesh, Transform: CFrame, Size: Vector3, Vertices: {}, Faces: {}) -> (),
+	Create: (
+		self: IMesh,
+		Transform: CFrame,
+		Size: Vector3,
+		Vertices: {},
+		Faces: {}
+	) -> {
+		Transform: CFrame,
+		Size: Vector3,
+		Vertices: {},
+		Faces: {},
+		Color3: Color3,
+		AlwaysOnTop: boolean,
+		Transparency: number,
+		Enabled: boolean,
+		Destroy: boolean,
+	},
+}
+
+type ILine = {
+	Draw: (self: ILine, Transform: CFrame, Length: number) -> (),
+	Create: (
+		self: ILine,
+		Transform: CFrame,
+		Length: number
+	) -> { Transform: CFrame, Length: number, Color3: Color3, AlwaysOnTop: boolean, Transparency: number, Enabled: boolean, Destroy: boolean },
+}
+
+type IVolumeCone = {
+	Draw: (self: IVolumeCone, Transform: CFrame, Radius: number, Length: number) -> (),
+	Create: (
+		self: IVolumeCone,
+		Transform: CFrame,
+		Radius: number,
+		Length: number
+	) -> {
+		Transform: CFrame,
+		Radius: number,
+		Length: number,
+		Color3: Color3,
+		AlwaysOnTop: boolean,
+		Transparency: number,
+		Enabled: boolean,
+		Destroy: boolean,
+	},
+}
+
+type IVolumeBox = {
+	Draw: (self: IVolumeBox, Transform: CFrame, Size: Vector3) -> (),
+	Create: (
+		self: IVolumeBox,
+		Transform: CFrame,
+		Size: Vector3
+	) -> { Transform: CFrame, Size: Vector3, Color3: Color3, AlwaysOnTop: boolean, Transparency: number, Enabled: boolean, Destroy: boolean },
+}
+
+type IVolumeSphere = {
+	Draw: (self: IVolumeSphere, Transform: CFrame, Radius: number) -> (),
+	Create: (
+		self: IVolumeSphere,
+		Transform: CFrame,
+		Radius: number
+	) -> { Transform: CFrame, Radius: number, Color3: Color3, AlwaysOnTop: boolean, Transparency: number, Enabled: boolean, Destroy: boolean },
+}
+
+type IVolumeCylinder = {
+	Draw: (self: IVolumeCylinder, Transform: CFrame, Radius: number, Length: number, InnerRadius: number?, Angle: number?) -> (),
+	Create: (
+		self: IVolumeCylinder,
+		Transform: CFrame,
+		Radius: number,
+		Length: number,
+		InnerRadius: number?,
+		Angle: number?
+	) -> {
+		Transform: CFrame,
+		Radius: number,
+		Length: number,
+		InnerRadius: number?,
+		Angle: number?,
+		Color3: Color3,
+		AlwaysOnTop: boolean,
+		Transparency: number,
+		Enabled: boolean,
+		Destroy: boolean,
+	},
+}
+
+type IVolumeArrow = {
+	Draw: (self: IVolumeArrow, Origin: Vector3, End: Vector3, CylinderRadius: number, ConeRadius: number, Length: number, UseCylinder: boolean?) -> (),
+	Create: (
+		self: IVolumeArrow,
+		Origin: Vector3,
+		End: Vector3,
+		CylinderRadius: number,
+		ConeRadius: number,
+		Length: number,
+		UseCylinder: boolean?
+	) -> {
+		Origin: Vector3,
+		End: Vector3,
+		CylinderRadius: number,
+		ConeRadius: number,
+		Length: number,
+		UseCylinder: boolean?,
+		Color3: Color3,
+		AlwaysOnTop: boolean,
+		Transparency: number,
+		Enabled: boolean,
+		Destroy: boolean,
+	},
+}
+
+type IText = {
+	Draw: (self: IText, Origin: Vector3, Text: string, Size: number?) -> (),
+	Create: (
+		self: IText,
+		Origin: Vector3,
+		Text: string,
+		Size: number?
+	) -> {
+		Origin: Vector3,
+		Text: string,
+		Size: number?,
+		Color3: Color3,
+		AlwaysOnTop: boolean,
+		Transparency: number,
+		Enabled: boolean,
+		Destroy: boolean,
+	},
+}
+
+type ICFrame = {
+	Draw: (self: ICFrame, Transform: CFrame, Scale: number) -> (),
+	Create: (
+		self: ICFrame,
+		Transform: CFrame,
+		Scale: number
+	) -> {
+		Transform: CFrame,
+		Scale: number,
+		AlwaysOnTop: boolean,
+		Transparency: number,
+		Enabled: boolean,
+		Destroy: boolean
+	}
+}
+
+type IRoundedFrustum = {
+	Draw: (self: IRoundedFrustum, Transform: CFrame, Radius0: number, Radius1: number, Length: number, Subdivisions: number) -> (),
+	Create: (
+		self: IRoundedFrustum,
+		Transform: CFrame,
+		Radius0: number,
+		Radius1: number,
+		Length: number,
+		Subdivisions: number
+	) -> {
+		Transform: CFrame,
+		Radius0: number,
+		Radius1: number,
+		Length: number,
+		Subdivisions: number,
+		Color3: Color3,
+		AlwaysOnTop: boolean,
+		Transparency: number,
+		Enabled: boolean,
+		Destroy: boolean
+	}
+}
+
+type IStyles = {
+	Color: string,
+	Transparency: number,
+	AlwaysOnTop: boolean,
+}
+
+type IStyle = "Color3" | "Transparency" | "AlwaysOnTop"
+
+type ICeive = {
+	ActiveRays: number,
+	ActiveInstances: number,
+
+	PushProperty: (Property: IStyle, Value: any?) -> (),
+	PopProperty: (Property: IStyle) -> any?,
+	SetStyle: (Color: Color3?, Transparency: number?, AlwaysOnTop: boolean?) -> (),
+	AddDebrisInSeconds: (Seconds: number, Callback: () -> ()) -> (),
+	AddDebrisInFrames: (Frames: number, Callback: () -> ()) -> (),
+	SetEnabled: (Value: boolean) -> (),
+	RemoveAdornments: () -> (),
+	DoCleaning: () -> (),
+	ScheduleCleaning: () -> (),
+	TweenProperies: (Properties: {}, Goal: {}, TweenInfo: TweenInfo) -> () -> (),
+	Init: () -> (),
+
+	Styles: IStyles,
+
+	Ray: IRay,
+	Line: ILine,
+	Box: IBox,
+	Plane: IPlane,
+	Wedge: IWedge,
+	Circle: ICircle,
+	Sphere: ISphere,
+	Cylinder: ICylinder,
+	Capsule: ICapsule,
+	Cone: ICone,
+	Arrow: IArrow,
+	Mesh: IMesh,
+	Text: IText,
+	CFrame: ICFrame,
+	RoundedFrustum: IRoundedFrustum,
+	VolumeCone: IVolumeCone,
+	VolumeBox: IVolumeBox,
+	VolumeSphere: IVolumeSphere,
+	VolumeCylinder: IVolumeCylinder,
+	VolumeArrow: IVolumeArrow,
+}
+
+-- Ceive
+
+--- @class CEIVE
+--- Root class for all the gizmos.
+
+local Styles = {
+	Color = "Color3",
+	Transparency = "Transparency",
+	AlwaysOnTop = "AlwaysOnTop",
+}
+
+local Ceive: ICeive = {
+	Enabled = true,
+	ActiveRays = 0,
+	ActiveInstances = 0,
+
+	Styles = Styles,
+
+	AOTWireframeHandle = AOTWireframeHandle,
+	WireframeHandle = WireframeHandle,
+}
+
+--- @within CEIVE
+--- @function GetPoolSize
+--- @return number
+function Ceive.GetPoolSize(): number
+	local n = 0
+
+	for _, t in Pool do
+		n += #t
+	end
+
+	return n
+end
+
+--- @within CEIVE
+--- @function PushProperty
+--- Push Property sets the value of a property.
+--- @param Property string
+--- @param Value any
+function Ceive.PushProperty(Property, Value)
+	PropertyTable[Property] = Value
+
+	if Property == "AlwaysOnTop" then
+		return
+	end
+
+	pcall(function()
+		AOTWireframeHandle[Property] = Value
+		WireframeHandle[Property] = Value
+	end)
+end
+
+--- @within CEIVE
+--- @function PopProperty
+--- Pop Property returns the property value.
+--- @param Property string
+--- @return any
+function Ceive.PopProperty(Property)
+	if PropertyTable[Property] then
+		return PropertyTable[Property]
+	end
+
+	return AOTWireframeHandle[Property]
+end
+
+--- @within CEIVE
+--- @function SetStyle
+--- Sets the style of all properties.
+--- @param Color Color3?
+--- @param Transparency number?
+--- @param AlwaysOnTop boolean?
+function Ceive.SetStyle(Color, Transparency, AlwaysOnTop)
+	if Color ~= nil and typeof(Color) == "Color3" then
+		Ceive.PushProperty("Color3", Color)
+	end
+
+	if Transparency ~= nil and typeof(Transparency) == "number" then
+		Ceive.PushProperty("Transparency", Transparency)
+	end
+
+	if AlwaysOnTop ~= nil and typeof(AlwaysOnTop) == "boolean" then
+		Ceive.PushProperty("AlwaysOnTop", AlwaysOnTop)
+	end
+end
+
+--- @within CEIVE
+--- @function DoCleaning
+function Ceive.DoCleaning()
+	AOTWireframeHandle:Clear()
+	WireframeHandle:Clear()
+
+	for _, Object in ActiveObjects do
+		Release(Object)
+	end
+
+	ActiveObjects = {}
+
+	Ceive.ActiveRays = 0
+	Ceive.ActiveInstances = 0
+end
+
+--- @within CEIVE
+--- @function ScheduleCleaning
+function Ceive.ScheduleCleaning()
+	if CleanerScheduled then
+		return
+	end
+
+	CleanerScheduled = true
+
+	task.delay(0, function()
+		Ceive.DoCleaning()
+
+		CleanerScheduled = false
+	end)
+end
+
+--- @within CEIVE
+--- @function AddDebrisInSeconds
+--- Acts as a wrapper for your code that runs for a provided amount of seconds.
+--- @param Seconds number
+--- @param Callback function
+function Ceive.AddDebrisInSeconds(Seconds: number, Callback)
+	table.insert(Debris, { "Seconds", Seconds, os.clock(), Callback })
+end
+
+--- @within CEIVE
+--- @function AddDebrisInFrames
+--- Acts as a wrapper for your code that runs for a provided amount of frames.
+--- @param Frames number
+--- @param Callback function
+function Ceive.AddDebrisInFrames(Frames: number, Callback)
+	table.insert(Debris, { "Frames", Frames, 0, Callback })
+end
+
+--- @within CEIVE
+--- @function TweenProperties
+--- Tweens the property table to the goal with the provided TweenInfo, returns a function which can be used to cancel.
+--- @param Properties table
+--- @param Goal table
+--- @param TweenInfo TweenInfo
+--- @return CancelFunction
+function Ceive.TweenProperties(Properties: {}, Goal: {}, TweenInfo: TweenInfo): () -> ()
+	local p_Properties = Properties
+	local c_Properties = deepCopy(Properties)
+
+	local Tween = {
+		p_Properties = p_Properties,
+		Properties = c_Properties,
+		Goal = Goal,
+		TweenInfo = TweenInfo,
+		Time = 0,
+	}
+
+	Tweens[Tween] = true
+
+	return function()
+		Tweens[Tween] = nil
+	end
+end
+
+--- @within CEIVE
+--- @function Init
+function Ceive.Init()
+	local connection = RunService.RenderStepped:Connect(function(dt)
+    	if Ceive.Enabled then
+			-- Add our gizmos if they were removed for whatever reasons
+			if not TargetParent:FindFirstChild("AOTGizmoAdornment") then
+				AOTWireframeHandle = Instance.new("WireframeHandleAdornment")
+				AOTWireframeHandle.Adornee = Terrain
+				AOTWireframeHandle.ZIndex = 1
+				AOTWireframeHandle.AlwaysOnTop = true
+				AOTWireframeHandle.Name = "AOTGizmoAdornment"
+				AOTWireframeHandle.Parent = TargetParent
+
+				Ceive.AOTWireframeHandle = AOTWireframeHandle
+			end
+
+			if not TargetParent:FindFirstChild("GizmoAdornment") then
+				WireframeHandle = Instance.new("WireframeHandleAdornment")
+				WireframeHandle.Adornee = Terrain
+				WireframeHandle.ZIndex = 1
+				WireframeHandle.AlwaysOnTop = false
+				WireframeHandle.Name = "GizmoAdornment"
+				WireframeHandle.Parent = TargetParent
+
+				Ceive.WireframeHandle = WireframeHandle
+			end
+		end
+
+		for Tween in Tweens do
+			Tween.Time += dt
+			local Alpha = Tween.Time / Tween.TweenInfo.Time
+
+			if Alpha > 1 then
+				Alpha = 1
+			end
+
+			local function LerpProperty(Start, End, Time)
+				if type(Start) == "number" then
+					return Lerp(Start, End, Time)
+				end
+
+				return Start:Lerp(End, Time)
+			end
+
+			for k, v in Tween.Properties do
+				if not Tween.Goal[k] then
+					continue
+				end
+
+				local TweenAlpha = TweenService:GetValue(Alpha, Tween.TweenInfo.EasingStyle, Tween.TweenInfo.EasingDirection)
+				local PropertyValue = LerpProperty(v, Tween.Goal[k], TweenAlpha)
+
+				Tween.p_Properties[k] = PropertyValue
+			end
+
+			if Alpha == 1 then
+				Tweens[Tween] = nil
+			end
+		end
+
+		for i = #Debris, 1, -1 do
+			local DebrisObject = Debris[i]
+			local DebrisType = DebrisObject[1]
+			local DebrisLifetime = DebrisObject[2]
+			local DebrisBirth = DebrisObject[3]
+			local DebrisCallback = DebrisObject[4]
+
+			if DebrisType == "Seconds" then
+				if os.clock() - DebrisBirth > DebrisLifetime then
+					table.remove(Debris, i)
+					continue
+				end
+
+				DebrisCallback()
+
+				continue
+			end
+
+			if DebrisBirth > DebrisLifetime then
+				table.remove(Debris, i)
+				continue
+			end
+
+			DebrisObject[2] += 1 -- Add 1 frame to the counter
+
+			DebrisCallback()
+		end
+
+		for i = #RetainObjects, 1, -1 do
+			local Gizmo = RetainObjects[i]
+			local GizmoPropertys = Gizmo[2]
+
+			if not GizmoPropertys.Enabled then
+				continue
+			end
+
+			if GizmoPropertys.Destroy then
+				table.remove(RetainObjects, i)
+			end
+
+			Gizmo[1]:Update(GizmoPropertys)
+		end
+	end)
+	return connection
+end
+
+--- @within CEIVE
+--- @function SetEnabled
+--- @param Value boolean
+function Ceive.SetEnabled(Value)
+	Ceive.Enabled = Value
+
+	if Value == false then
+		Ceive.DoCleaning()
+	end
+end
+
+--- @within CEIVE
+--- @function RemoveAdornments
+--- Removes adornments, will be added back next frame if Ceive is enabled
+function Ceive.RemoveAdornments()
+	if TargetParent:FindFirstChild("AOTGizmoAdornment") then
+		TargetParent:FindFirstChild("AOTGizmoAdornment"):Destroy()
+	end
+
+	if TargetParent:FindFirstChild("GizmoAdornment") then
+		TargetParent:FindFirstChild("GizmoAdornment"):Destroy()
+	end
+end
+
+-- Load Gizmos
+
+for _, Gizmo in Gizmos:GetChildren() do
+	Ceive[Gizmo.Name] = require(Gizmo).Init(Ceive, PropertyTable, Request, Release, Retain, Register)
+end
+
+return Ceive
+]]></ProtectedString>
+					<int64 name="SourceAssetId">-1</int64>
+					<BinaryString name="Tags"></BinaryString>
+				</Properties>
+				<Item class="Folder" referent="RBXCD1C74EA42344BADB7AA16AB1F535885">
+					<Properties>
+						<BinaryString name="AttributesSerialize"></BinaryString>
+						<SecurityCapabilities name="Capabilities">0</SecurityCapabilities>
+						<bool name="DefinesCapabilities">false</bool>
+						<string name="Name">Gizmos</string>
+						<int64 name="SourceAssetId">-1</int64>
+						<BinaryString name="Tags"></BinaryString>
+					</Properties>
+					<Item class="ModuleScript" referent="RBX9099768787A747DFAC98D385202DB03B">
+						<Properties>
+							<BinaryString name="AttributesSerialize"></BinaryString>
+							<SecurityCapabilities name="Capabilities">0</SecurityCapabilities>
+							<bool name="DefinesCapabilities">false</bool>
+							<Content name="LinkedSource"><null></null></Content>
+							<string name="Name">Arrow</string>
+							<string name="ScriptGuid">{FE4A26B8-189F-46A2-86AD-C5DF02237559}</string>
+							<ProtectedString name="Source"><![CDATA[--- @class Arrow
+--- Renders a wireframe arrow.
+local Gizmo = {}
+Gizmo.__index = Gizmo
+
+function Gizmo.Init(Ceive, Propertys, Request, Release, Retain)
+	local self = setmetatable({}, Gizmo)
+
+	self.Ceive = Ceive
+	self.Propertys = Propertys
+	self.Request = Request
+	self.Release = Release
+	self.Retain = Retain
+
+	return self
+end
+
+
+--- @within Arrow
+--- @function Draw
+--- @param Origin Vector3
+--- @param End Vector3
+--- @param Radius number
+--- @param Length number
+--- @param Subdivisions number
+function Gizmo:Draw(Origin: Vector3, End: Vector3, Radius: number, Length: number, Subdivisions: number)
+	local Ceive = self.Ceive
+
+	if not Ceive.Enabled then
+		return
+	end
+
+	Ceive.Ray:Draw(Origin, End)
+
+	local ArrowCFrame = CFrame.lookAt(End + ((Origin - End).Unit * (Length / 2)), End)
+	Ceive.Cone:Draw(ArrowCFrame, Radius, Length, Subdivisions)
+end
+
+--- @within Arrow
+--- @function Create
+--- @param Origin Vector3
+--- @param End Vector3
+--- @param Radius number
+--- @param Length number
+--- @param Subdivisions number
+--- @return {Origin: Vector3, End: Vector3, Radius: number, Length: number, Subdivisions: number, Color3: Color3, AlwaysOnTop: boolean, Transparency: number, Enabled: boolean, Destroy: boolean}
+function Gizmo:Create(Origin: Vector3, End: Vector3, Radius: number, Length: number, Subdivisions: number)
+	local PropertyTable = {
+		Origin = Origin,
+		End = End,
+		Radius = Radius,
+		Length = Length,
+		Subdivisions = Subdivisions,
+		AlwaysOnTop = self.Propertys.AlwaysOnTop,
+		Transparency = self.Propertys.Transparency,
+		Color3 = self.Propertys.Color3,
+		Enabled = true,
+		Destroy = false,
+	}
+
+	self.Retain(self, PropertyTable)
+
+	return PropertyTable
+end
+
+function Gizmo:Update(PropertyTable)
+	local Ceive = self.Ceive
+
+	Ceive.PushProperty("AlwaysOnTop", PropertyTable.AlwaysOnTop)
+	Ceive.PushProperty("Transparency", PropertyTable.Transparency)
+	Ceive.PushProperty("Color3", PropertyTable.Color3)
+
+	self:Draw(PropertyTable.Origin, PropertyTable.End, PropertyTable.Radius, PropertyTable.Length, PropertyTable.Subdivisions)
+end
+
+return Gizmo
+]]></ProtectedString>
+							<int64 name="SourceAssetId">-1</int64>
+							<BinaryString name="Tags"></BinaryString>
+						</Properties>
+					</Item>
+					<Item class="ModuleScript" referent="RBXE81D8F1AF7DF45D4A114D26454E5B32F">
+						<Properties>
+							<BinaryString name="AttributesSerialize"></BinaryString>
+							<SecurityCapabilities name="Capabilities">0</SecurityCapabilities>
+							<bool name="DefinesCapabilities">false</bool>
+							<Content name="LinkedSource"><null></null></Content>
+							<string name="Name">Box</string>
+							<string name="ScriptGuid">{09A16F69-DBC6-485B-A143-8377799A3305}</string>
+							<ProtectedString name="Source"><![CDATA[--- @class Box
+--- Renders a wireframe box.
+local Gizmo = {}
+Gizmo.__index = Gizmo
+
+function Gizmo.Init(Ceive, Propertys, Request, Release, Retain)
+	local self = setmetatable({}, Gizmo)
+
+	self.Ceive = Ceive
+	self.Propertys = Propertys
+	self.Request = Request
+	self.Release = Release
+	self.Retain = Retain
+
+	return self
+end
+
+--- @within Box
+--- @function Draw
+--- @param Transform CFrame
+--- @param Size Vector3
+--- @param DrawTriangles boolean
+function Gizmo:Draw(Transform: CFrame, Size: Vector3, DrawTriangles: boolean)
+	local Ceive = self.Ceive
+
+	if not Ceive.Enabled then
+		return
+	end
+
+	local Position = Transform.Position
+	local Uv = Transform.UpVector
+	local Rv = Transform.RightVector
+	local Lv = Transform.LookVector
+	local sO2 = Size / 2
+	local sUv = Uv * sO2.Y
+	local sRv = Rv * sO2.X
+	local sLv = Lv * sO2.Z
+
+	local function CalculateYFace(lUv, lRv, lLv)
+		local TopLeft = Position + (lUv - lRv + lLv)
+		local TopRight = Position + (lUv + lRv + lLv)
+		local BottomLeft = Position + (lUv - lRv - lLv)
+		local BottomRight = Position + (lUv + lRv - lLv)
+
+		Ceive.Ray:Draw(TopLeft, TopRight)
+		Ceive.Ray:Draw(TopLeft, BottomLeft)
+
+		Ceive.Ray:Draw(TopRight, BottomRight)
+		if DrawTriangles ~= false then
+			Ceive.Ray:Draw(TopRight, BottomLeft)
+		end
+
+		Ceive.Ray:Draw(BottomLeft, BottomRight)
+	end
+
+	local function CalculateZFace(lUv, lRv, lLv)
+		local TopLeft = Position + (lUv - lRv + lLv)
+		local TopRight = Position + (lUv + lRv + lLv)
+		local BottomLeft = Position + (-lUv - lRv + lLv)
+		local BottomRight = Position + (-lUv + lRv + lLv)
+
+		Ceive.Ray:Draw(TopLeft, TopRight)
+		Ceive.Ray:Draw(TopLeft, BottomLeft)
+
+		Ceive.Ray:Draw(TopRight, BottomRight)
+		if DrawTriangles ~= false then
+			Ceive.Ray:Draw(TopRight, BottomLeft)
+		end
+
+		Ceive.Ray:Draw(BottomLeft, BottomRight)
+	end
+
+	local function CalculateXFace(lUv, lRv, lLv)
+		local TopLeft = Position + (lUv - lRv - lLv)
+		local TopRight = Position + (lUv - lRv + lLv)
+		local BottomLeft = Position + (-lUv - lRv - lLv)
+		local BottomRight = Position + (-lUv - lRv + lLv)
+
+		Ceive.Ray:Draw(TopLeft, TopRight)
+		Ceive.Ray:Draw(TopLeft, BottomLeft)
+
+		Ceive.Ray:Draw(TopRight, BottomRight)
+		if DrawTriangles ~= false then
+			Ceive.Ray:Draw(TopRight, BottomLeft)
+		end
+
+		Ceive.Ray:Draw(BottomLeft, BottomRight)
+	end
+
+	CalculateXFace(sUv, sRv, sLv)
+	CalculateXFace(sUv, -sRv, sLv)
+
+	CalculateYFace(sUv, sRv, sLv)
+	CalculateYFace(-sUv, sRv, sLv)
+
+	CalculateZFace(sUv, sRv, sLv)
+	CalculateZFace(sUv, sRv, -sLv)
+end
+
+--- @within Box
+--- @function Create
+--- @param Transform CFrame
+--- @param Size Vector3
+--- @param DrawTriangles boolean
+--- @return {Transform: CFrame, Size: Vector3, DrawTriangles: boolean, Color3: Color3, AlwaysOnTop: boolean, Transparency: number, Enabled: boolean, Destroy: boolean}
+function Gizmo:Create(Transform: CFrame, Size: Vector3, DrawTriangles: boolean)
+	local PropertyTable = {
+		Transform = Transform,
+		Size = Size,
+		DrawTriangles = DrawTriangles,
+		AlwaysOnTop = self.Propertys.AlwaysOnTop,
+		Transparency = self.Propertys.Transparency,
+		Color3 = self.Propertys.Color3,
+		Enabled = true,
+		Destroy = false,
+	}
+
+	self.Retain(self, PropertyTable)
+
+	return PropertyTable
+end
+
+function Gizmo:Update(PropertyTable)
+	local Ceive = self.Ceive
+
+	Ceive.PushProperty("AlwaysOnTop", PropertyTable.AlwaysOnTop)
+	Ceive.PushProperty("Transparency", PropertyTable.Transparency)
+	Ceive.PushProperty("Color3", PropertyTable.Color3)
+
+	self:Draw(PropertyTable.Transform, PropertyTable.Size, PropertyTable.DrawTriangles)
+end
+
+return Gizmo]]></ProtectedString>
+							<int64 name="SourceAssetId">-1</int64>
+							<BinaryString name="Tags"></BinaryString>
+						</Properties>
+					</Item>
+					<Item class="ModuleScript" referent="RBX2FF855BA3A654C7E80DB27B9ACC6BC44">
+						<Properties>
+							<BinaryString name="AttributesSerialize"></BinaryString>
+							<SecurityCapabilities name="Capabilities">0</SecurityCapabilities>
+							<bool name="DefinesCapabilities">false</bool>
+							<Content name="LinkedSource"><null></null></Content>
+							<string name="Name">Capsule</string>
+							<string name="ScriptGuid">{82AA1C67-3E26-41E3-BE6D-1B22F07187B7}</string>
+							<ProtectedString name="Source"><![CDATA[local Rad180D = math.rad(180)
+
+--- @class Capsule
+--- Renders a wireframe capsule.
+local Gizmo = {}
+Gizmo.__index = Gizmo
+
+function Gizmo.Init(Ceive, Propertys, Request, Release, Retain)
+	local self = setmetatable({}, Gizmo)
+
+	self.Ceive = Ceive
+	self.Propertys = Propertys
+	self.Request = Request
+	self.Release = Release
+	self.Retain = Retain
+
+	return self
+end
+
+--- @within Capsule
+--- @function Draw
+--- @param Transform CFrame
+--- @param Radius number
+--- @param Length number
+--- @param Subdivisions number
+function Gizmo:Draw(Transform: CFrame, Radius: number, Length: number, Subdivisions: number)
+	local Ceive = self.Ceive
+
+	if not Ceive.Enabled then
+		return
+	end
+
+	-- Draw top and bottom of cylinder
+	local TopOfCylinder = Transform.Position + (Transform.UpVector * (Length / 2))
+	local BottomOfCylinder = Transform.Position - (Transform.UpVector * (Length / 2))
+
+	TopOfCylinder = CFrame.lookAt(TopOfCylinder, TopOfCylinder + Transform.UpVector)
+	BottomOfCylinder = CFrame.lookAt(BottomOfCylinder, BottomOfCylinder - Transform.UpVector)
+
+	-- Draw Cylinder Lines
+
+	local AnglePerChunk = math.floor(360 / Subdivisions)
+
+	local LastTop
+	local LastBottom
+
+	local FirstTop
+	local FirstBottom
+
+	for i = 0, 360, AnglePerChunk do
+		local XMagnitude = math.sin(math.rad(i)) * Radius
+		local YMagnitude = math.cos(math.rad(i)) * Radius
+
+		local VertexOffset = (Transform.LookVector * YMagnitude) + (Transform.RightVector * XMagnitude)
+		local TopVertexPosition = TopOfCylinder.Position + VertexOffset
+		local BottomVertexPosition = BottomOfCylinder.Position + VertexOffset
+
+		Ceive.Ray:Draw(TopVertexPosition, BottomVertexPosition)
+
+		Ceive.Circle:Draw(CFrame.new(TopOfCylinder.Position) * Transform.Rotation * CFrame.Angles(0, math.rad(i), 0), Radius, Subdivisions / 2, 90, false)
+		Ceive.Circle:Draw(CFrame.new(BottomOfCylinder.Position) * Transform.Rotation * CFrame.Angles(Rad180D, math.rad(i), 0), Radius, Subdivisions / 2, 90, false)
+
+		if not LastTop then
+			LastTop = TopVertexPosition
+			LastBottom = BottomVertexPosition
+
+			FirstTop = TopVertexPosition
+			FirstBottom = BottomVertexPosition
+
+			continue
+		end
+
+		Ceive.Ray:Draw(LastTop, TopVertexPosition)
+		Ceive.Ray:Draw(LastBottom, BottomVertexPosition)
+
+		LastTop = TopVertexPosition
+		LastBottom = BottomVertexPosition
+	end
+
+	Ceive.Ray:Draw(LastTop, FirstTop)
+	Ceive.Ray:Draw(LastBottom, FirstBottom)
+end
+
+--- @within Capsule
+--- @function Create
+--- @param Transform CFrame
+--- @param Radius number
+--- @param Length number
+--- @param Subdivisions number
+--- @return {Transform: CFrame, Radius: number, Length: number, Subdivisions: number, Color3: Color3, AlwaysOnTop: boolean, Transparency: number, Enabled: boolean, Destroy: boolean}
+function Gizmo:Create(Transform: CFrame, Radius: number, Length: number, Subdivisions: number)
+	local PropertyTable = {
+		Transform = Transform,
+		Radius = Radius,
+		Length = Length,
+		Subdivisions = Subdivisions,
+		AlwaysOnTop = self.Propertys.AlwaysOnTop,
+		Transparency = self.Propertys.Transparency,
+		Color3 = self.Propertys.Color3,
+		Enabled = true,
+		Destroy = false,
+	}
+
+	self.Retain(self, PropertyTable)
+
+	return PropertyTable
+end
+
+function Gizmo:Update(PropertyTable)
+	local Ceive = self.Ceive
+
+	Ceive.PushProperty("AlwaysOnTop", PropertyTable.AlwaysOnTop)
+	Ceive.PushProperty("Transparency", PropertyTable.Transparency)
+	Ceive.PushProperty("Color3", PropertyTable.Color3)
+
+	self:Draw(PropertyTable.Transform, PropertyTable.Radius, PropertyTable.Length, PropertyTable.Subdivisions)
+end
+
+return Gizmo]]></ProtectedString>
+							<int64 name="SourceAssetId">-1</int64>
+							<BinaryString name="Tags"></BinaryString>
+						</Properties>
+					</Item>
+					<Item class="ModuleScript" referent="RBXE467B6C4EC324DF9A8C46AC9A650FA16">
+						<Properties>
+							<BinaryString name="AttributesSerialize"></BinaryString>
+							<SecurityCapabilities name="Capabilities">0</SecurityCapabilities>
+							<bool name="DefinesCapabilities">false</bool>
+							<Content name="LinkedSource"><null></null></Content>
+							<string name="Name">Circle</string>
+							<string name="ScriptGuid">{2ED1E501-5CFC-419C-9405-80392D319B02}</string>
+							<ProtectedString name="Source"><![CDATA[--- @class Circle
+--- Renders a wireframe Circle.
+local Gizmo = {}
+Gizmo.__index = Gizmo
+
+function Gizmo.Init(Ceive, Propertys, Request, Release, Retain)
+	local self = setmetatable({}, Gizmo)
+
+	self.Ceive = Ceive
+	self.Propertys = Propertys
+	self.Request = Request
+	self.Release = Release
+	self.Retain = Retain
+
+	return self
+end
+
+--- @within Circle
+--- @function Draw
+--- @param Transform CFrame
+--- @param Radius number
+--- @param Subdivisions number
+--- @param Angle number
+--- @param ConnectToStart boolean?
+function Gizmo:Draw(Transform: CFrame, Radius: number, Subdivisions: number, Angle: number, ConnectToStart: boolean?)
+	local Ceive = self.Ceive
+
+	if not Ceive.Enabled then
+		return
+	end
+
+	local AnglePerChunk = math.floor(Angle / Subdivisions)
+
+	local PreviousVertex = nil
+	local FirstVertex = nil
+
+	local FinishingAngle = 0
+
+	for i = 0, Angle, AnglePerChunk do
+		local XMagnitude = math.sin(math.rad(i)) * Radius
+		local YMagnitude = math.cos(math.rad(i)) * Radius
+
+		local VertexPosition = Transform.Position + ((Transform.UpVector * YMagnitude) + (Transform.RightVector * XMagnitude))
+
+		if PreviousVertex == nil then
+			PreviousVertex = VertexPosition
+			FirstVertex = VertexPosition
+			FinishingAngle = i
+			continue
+		end
+
+		Ceive.Ray:Draw(PreviousVertex, VertexPosition)
+		PreviousVertex = VertexPosition
+		FinishingAngle = i
+	end
+
+	if FinishingAngle ~= Angle then
+		local XMagnitude = math.sin(math.rad(Angle)) * Radius
+		local YMagnitude = math.cos(math.rad(Angle)) * Radius
+
+		local VertexPosition = Transform.Position + ((Transform.UpVector * YMagnitude) + (Transform.RightVector * XMagnitude))
+
+		Ceive.Ray:Draw(PreviousVertex, VertexPosition)
+	end
+
+	if ConnectToStart ~= false then
+		Ceive.Ray:Draw(PreviousVertex, FirstVertex)
+	end
+
+	return PreviousVertex
+end
+
+--- @within Circle
+--- @function Create
+--- @param Transform CFrame
+--- @param Radius number
+--- @param Subdivisions number
+--- @param Angle number
+--- @param ConnectToStart boolean?
+--- @return {Transform: CFrame, Radius: number, Subdivisions: number, Angle: number, ConnectToStart: boolean?, Color3: Color3, AlwaysOnTop: boolean, Transparency: number, Enabled: boolean, Destroy: boolean}
+function Gizmo:Create(Transform: CFrame, Radius: number, Subdivisions: number, Angle: number, ConnectToStart: boolean?)
+	local PropertyTable = {
+		Transform = Transform,
+		Radius = Radius,
+		Subdivisions = Subdivisions,
+		Angle = Angle,
+		ConnectToStart = ConnectToStart,
+		AlwaysOnTop = self.Propertys.AlwaysOnTop,
+		Transparency = self.Propertys.Transparency,
+		Color3 = self.Propertys.Color3,
+		Enabled = true,
+		Destroy = false,
+	}
+
+	self.Retain(self, PropertyTable)
+
+	return PropertyTable
+end
+
+function Gizmo:Update(PropertyTable)
+	local Ceive = self.Ceive
+
+	Ceive.PushProperty("AlwaysOnTop", PropertyTable.AlwaysOnTop)
+	Ceive.PushProperty("Transparency", PropertyTable.Transparency)
+	Ceive.PushProperty("Color3", PropertyTable.Color3)
+
+	self:Draw(PropertyTable.Transform, PropertyTable.Radius, PropertyTable.Subdivisions, PropertyTable.Angle, PropertyTable.ConnectToStart)
+end
+
+return Gizmo]]></ProtectedString>
+							<int64 name="SourceAssetId">-1</int64>
+							<BinaryString name="Tags"></BinaryString>
+						</Properties>
+					</Item>
+					<Item class="ModuleScript" referent="RBX664358E246C34B9EA171D5859980802F">
+						<Properties>
+							<BinaryString name="AttributesSerialize"></BinaryString>
+							<SecurityCapabilities name="Capabilities">0</SecurityCapabilities>
+							<bool name="DefinesCapabilities">false</bool>
+							<Content name="LinkedSource"><null></null></Content>
+							<string name="Name">Cone</string>
+							<string name="ScriptGuid">{7EFB8882-E6E1-4F5B-ABB8-BE64F74B1FC6}</string>
+							<ProtectedString name="Source"><![CDATA[local Rad90D = math.rad(90)
+
+--- @class Cone
+--- Renders a wireframe cone.
+local Gizmo = {}
+Gizmo.__index = Gizmo
+
+function Gizmo.Init(Ceive, Propertys, Request, Release, Retain)
+	local self = setmetatable({}, Gizmo)
+
+	self.Ceive = Ceive
+	self.Propertys = Propertys
+	self.Request = Request
+	self.Release = Release
+	self.Retain = Retain
+
+	return self
+end
+
+--- @within Cone
+--- @function Draw
+--- @param Transform CFrame
+--- @param Radius number
+--- @param Length number
+--- @param Subdivisions number
+function Gizmo:Draw(Transform: CFrame, Radius: number, Length: number, Subdivisions: number)
+	local Ceive = self.Ceive
+
+	if not Ceive.Enabled then
+		return
+	end
+
+	Transform *= CFrame.Angles(-Rad90D, 0, 0)
+
+	local TopOfCone = Transform.Position + Transform.UpVector * (Length / 2)
+	local BottomOfCone = Transform.Position + -Transform.UpVector * (Length / 2)
+
+	TopOfCone = CFrame.lookAt(TopOfCone, TopOfCone + Transform.UpVector)
+	BottomOfCone = CFrame.lookAt(BottomOfCone, BottomOfCone - Transform.UpVector)
+
+	local AnglePerChunk = math.floor(360 / Subdivisions)
+
+	local Last
+	local First
+
+	for i = 0, 360, AnglePerChunk do
+		local XMagnitude = math.sin(math.rad(i)) * Radius
+		local YMagnitude = math.cos(math.rad(i)) * Radius
+
+		local VertexOffset = (Transform.LookVector * YMagnitude) + (Transform.RightVector * XMagnitude)
+		local VertexPosition = BottomOfCone.Position + VertexOffset
+
+		if not Last then
+			Last = VertexPosition
+			First = VertexPosition
+
+			Ceive.Ray:Draw(VertexPosition, TopOfCone.Position)
+
+			continue
+		end
+
+		Ceive.Ray:Draw(VertexPosition, TopOfCone.Position)
+		Ceive.Ray:Draw(Last, VertexPosition)
+
+		Last = VertexPosition
+	end
+
+	Ceive.Ray:Draw(Last, First)
+end
+
+--- @within Cone
+--- @function Create
+--- @param Transform CFrame
+--- @param Radius number
+--- @param Length number
+--- @param Subdivisions number
+--- @return {Transform: CFrame, Radius: number, Length: number, Subdivisions: number, Color3: Color3, AlwaysOnTop: boolean, Transparency: number, Enabled: boolean, Destroy: boolean}
+function Gizmo:Create(Transform: CFrame, Radius: number, Length: number, Subdivisions: number)
+	local PropertyTable = {
+		Transform = Transform,
+		Radius = Radius,
+		Length = Length,
+		Subdivisions = Subdivisions,
+		AlwaysOnTop = self.Propertys.AlwaysOnTop,
+		Transparency = self.Propertys.Transparency,
+		Color3 = self.Propertys.Color3,
+		Enabled = true,
+		Destroy = false,
+	}
+
+	self.Retain(self, PropertyTable)
+
+	return PropertyTable
+end
+
+function Gizmo:Update(PropertyTable)
+	local Ceive = self.Ceive
+
+	Ceive.PushProperty("AlwaysOnTop", PropertyTable.AlwaysOnTop)
+	Ceive.PushProperty("Transparency", PropertyTable.Transparency)
+	Ceive.PushProperty("Color3", PropertyTable.Color3)
+
+	self:Draw(PropertyTable.Transform, PropertyTable.Radius, PropertyTable.Length, PropertyTable.Subdivisions)
+end
+
+return Gizmo]]></ProtectedString>
+							<int64 name="SourceAssetId">-1</int64>
+							<BinaryString name="Tags"></BinaryString>
+						</Properties>
+					</Item>
+					<Item class="ModuleScript" referent="RBX7DB68AC2D4484807BACC1EAB51F8732D">
+						<Properties>
+							<BinaryString name="AttributesSerialize"></BinaryString>
+							<SecurityCapabilities name="Capabilities">0</SecurityCapabilities>
+							<bool name="DefinesCapabilities">false</bool>
+							<Content name="LinkedSource"><null></null></Content>
+							<string name="Name">Cylinder</string>
+							<string name="ScriptGuid">{18CC67E9-525B-4947-924F-22A80E373871}</string>
+							<ProtectedString name="Source"><![CDATA[--- @class Cylinder
+--- Renders a wireframe cylinder.
+local Gizmo = {}
+Gizmo.__index = Gizmo
+
+function Gizmo.Init(Ceive, Propertys, Request, Release, Retain)
+	local self = setmetatable({}, Gizmo)
+
+	self.Ceive = Ceive
+	self.Propertys = Propertys
+	self.Request = Request
+	self.Release = Release
+	self.Retain = Retain
+
+	return self
+end
+
+--- @within Cylinder
+--- @function Draw
+--- @param Transform CFrame
+--- @param Radius number
+--- @param Length number
+--- @param Subdivisions number
+function Gizmo:Draw(Transform: CFrame, Radius: number, Length: number, Subdivisions: number)
+	local Ceive = self.Ceive
+
+	if not Ceive.Enabled then
+		return
+	end
+
+	-- Draw top and bottom of cylinder
+	local TopOfCylinder = Transform.Position + (Transform.UpVector * (Length / 2))
+	local BottomOfCylinder = Transform.Position - (Transform.UpVector * (Length / 2))
+
+	TopOfCylinder = CFrame.lookAt(TopOfCylinder, TopOfCylinder + Transform.UpVector)
+	BottomOfCylinder = CFrame.lookAt(BottomOfCylinder, BottomOfCylinder - Transform.UpVector)
+
+	-- Draw Cylinder Lines
+
+	local AnglePerChunk = math.floor(360 / Subdivisions)
+
+	local LastTop
+	local LastBottom
+
+	local FirstTop
+	local FirstBottom
+
+	for i = 0, 360, AnglePerChunk do
+		local XMagnitude = math.sin(math.rad(i)) * Radius
+		local YMagnitude = math.cos(math.rad(i)) * Radius
+
+		local VertexOffset = (Transform.LookVector * YMagnitude) + (Transform.RightVector * XMagnitude)
+		local TopVertexPosition = TopOfCylinder.Position + VertexOffset
+		local BottomVertexPosition = BottomOfCylinder.Position + VertexOffset
+
+		Ceive.Ray:Draw(TopVertexPosition, BottomVertexPosition)
+
+		if not LastTop then
+			LastTop = TopVertexPosition
+			LastBottom = BottomVertexPosition
+
+			FirstTop = TopVertexPosition
+			FirstBottom = BottomVertexPosition
+
+			continue
+		end
+
+		Ceive.Ray:Draw(LastTop, TopVertexPosition)
+		Ceive.Ray:Draw(LastBottom, BottomVertexPosition)
+
+		LastTop = TopVertexPosition
+		LastBottom = BottomVertexPosition
+	end
+
+	Ceive.Ray:Draw(LastTop, FirstTop)
+	Ceive.Ray:Draw(LastBottom, FirstBottom)
+end
+
+--- @within Cylinder
+--- @function Create
+--- @param Transform CFrame
+--- @param Radius number
+--- @param Length number
+--- @param Subdivisions number
+--- @return {Transform: CFrame, Radius: number, Length: number, Subdivisions: number, Color3: Color3, AlwaysOnTop: boolean, Transparency: number, Enabled: boolean, Destroy: boolean}
+function Gizmo:Create(Transform: CFrame, Radius: number, Length: number, Subdivisions: number)
+	local PropertyTable = {
+		Transform = Transform,
+		Radius = Radius,
+		Length = Length,
+		Subdivisions = Subdivisions,
+		AlwaysOnTop = self.Propertys.AlwaysOnTop,
+		Transparency = self.Propertys.Transparency,
+		Color3 = self.Propertys.Color3,
+		Enabled = true,
+		Destroy = false,
+	}
+
+	self.Retain(self, PropertyTable)
+
+	return PropertyTable
+end
+
+function Gizmo:Update(PropertyTable)
+	local Ceive = self.Ceive
+
+	Ceive.PushProperty("AlwaysOnTop", PropertyTable.AlwaysOnTop)
+	Ceive.PushProperty("Transparency", PropertyTable.Transparency)
+	Ceive.PushProperty("Color3", PropertyTable.Color3)
+
+	self:Draw(PropertyTable.Transform, PropertyTable.Radius, PropertyTable.Length, PropertyTable.Subdivisions)
+end
+
+return Gizmo]]></ProtectedString>
+							<int64 name="SourceAssetId">-1</int64>
+							<BinaryString name="Tags"></BinaryString>
+						</Properties>
+					</Item>
+					<Item class="ModuleScript" referent="RBXDF5C78F220114BC2A7912875C5150FFF">
+						<Properties>
+							<BinaryString name="AttributesSerialize"></BinaryString>
+							<SecurityCapabilities name="Capabilities">0</SecurityCapabilities>
+							<bool name="DefinesCapabilities">false</bool>
+							<Content name="LinkedSource"><null></null></Content>
+							<string name="Name">Mesh</string>
+							<string name="ScriptGuid">{97B41F42-D848-463E-AABB-CF14ACD166CF}</string>
+							<ProtectedString name="Source"><![CDATA[local function Map(n, start, stop, newStart, newStop)
+	return ((n - start) / (stop - start)) * (newStop - newStart) + newStart
+end
+
+--- @class Mesh
+--- Renders a wireframe mesh.
+local Gizmo = {}
+Gizmo.__index = Gizmo
+
+function Gizmo.Init(Ceive, Propertys, Request, Release, Retain)
+	local self = setmetatable({}, Gizmo)
+
+	self.Ceive = Ceive
+	self.Propertys = Propertys
+	self.Request = Request
+	self.Release = Release
+	self.Retain = Retain
+
+	return self
+end
+
+--- @within Mesh
+--- @function Draw
+--- @param Transform CFrame
+--- @param Size Vector3
+--- @param Vertices table
+--- @param Faces table
+function Gizmo:Draw(Transform: CFrame, Size: Vector3, Vertices, Faces)
+	local Ceive = self.Ceive
+
+	if not Ceive.Enabled then
+		return
+	end
+
+	local maxX = -math.huge
+	local maxY = -math.huge
+	local maxZ = -math.huge
+
+	local minX = math.huge
+	local minY = math.huge
+	local minZ = math.huge
+
+	for _, vertex in Vertices do
+		maxX = math.max(maxX, vertex.x)
+		maxY = math.max(maxY, vertex.y)
+		maxZ = math.max(maxZ, vertex.z)
+
+		minX = math.min(minX, vertex.x)
+		minY = math.min(minY, vertex.y)
+		minZ = math.min(minZ, vertex.z)
+	end
+
+	for i, vertex in Vertices do
+		local vX = Map(vertex.x, minX, maxX, -0.5, 0.5)
+		local vY = Map(vertex.y, minY, maxY, -0.5, 0.5)
+		local vZ = Map(vertex.z, minZ, maxZ, -0.5, 0.5)
+
+		local vertexCFrame = Transform * CFrame.new(Vector3.new(vX, vY, vZ) * Size)
+		Vertices[i] = vertexCFrame
+	end
+
+	for _, face in Faces do
+		if #face == 3 then
+			local vCF1 = Vertices[face[1].v]
+			local vCF2 = Vertices[face[2].v]
+			local vCF3 = Vertices[face[3].v]
+
+			Ceive.Ray:Draw(vCF1.Position, vCF2.Position)
+			Ceive.Ray:Draw(vCF2.Position, vCF3.Position)
+			Ceive.Ray:Draw(vCF3.Position, vCF1.Position)
+		else
+			local vCF1 = Vertices[face[1].v]
+			local vCF2 = Vertices[face[2].v]
+			local vCF3 = Vertices[face[3].v]
+			local vCF4 = Vertices[face[4].v]
+
+			Ceive.Ray:Draw(vCF1.Position, vCF2.Position)
+			Ceive.Ray:Draw(vCF1.Position, vCF4.Position)
+			Ceive.Ray:Draw(vCF4.Position, vCF2.Position)
+
+			Ceive.Ray:Draw(vCF3.Position, vCF4.Position)
+			Ceive.Ray:Draw(vCF2.Position, vCF3.Position)
+		end
+	end
+end
+
+--- @within Mesh
+--- @function Create
+--- @param Transform CFrame
+--- @param Size Vector3
+--- @param Vertices table
+--- @param Faces table
+--- @return {Transform: CFrame, Size: Vector3, Vertices: {}, Faces: {}, Color3: Color3, AlwaysOnTop: boolean, Transparency: number, Enabled: boolean, Destroy: boolean}
+function Gizmo:Create(Transform: CFrame, Size: Vector3, Vertices, Faces)
+	local PropertyTable = {
+		Transform = Transform,
+		Size = Size,
+		Vertices = Vertices,
+		Faces = Faces,
+		AlwaysOnTop = self.Propertys.AlwaysOnTop,
+		Transparency = self.Propertys.Transparency,
+		Color3 = self.Propertys.Color3,
+		Enabled = true,
+		Destroy = false,
+	}
+
+	self.Retain(self, PropertyTable)
+
+	return PropertyTable
+end
+
+function Gizmo:Update(PropertyTable)
+	local Ceive = self.Ceive
+
+	Ceive.PushProperty("AlwaysOnTop", PropertyTable.AlwaysOnTop)
+	Ceive.PushProperty("Transparency", PropertyTable.Transparency)
+	Ceive.PushProperty("Color3", PropertyTable.Color3)
+
+	self:Draw(PropertyTable.Transform, PropertyTable.Size, PropertyTable.Vertices, PropertyTable.Faces)
+end
+
+return Gizmo]]></ProtectedString>
+							<int64 name="SourceAssetId">-1</int64>
+							<BinaryString name="Tags"></BinaryString>
+						</Properties>
+					</Item>
+					<Item class="ModuleScript" referent="RBXD4CCE28FE5BF42758AB133896609AA32">
+						<Properties>
+							<BinaryString name="AttributesSerialize"></BinaryString>
+							<SecurityCapabilities name="Capabilities">0</SecurityCapabilities>
+							<bool name="DefinesCapabilities">false</bool>
+							<Content name="LinkedSource"><null></null></Content>
+							<string name="Name">Ray</string>
+							<string name="ScriptGuid">{564D53D3-4A83-4D23-96FD-DE967C6D28DF}</string>
+							<ProtectedString name="Source"><![CDATA[--- @class Ray
+--- Renders a line between two points.
+local Gizmo = {}
+Gizmo.__index = Gizmo
+
+function Gizmo.Init(Ceive, Propertys, Request, Release, Retain)
+	local self = setmetatable({}, Gizmo)
+	
+	self.Ceive = Ceive
+	self.Propertys = Propertys
+	self.Request = Request
+	self.Release = Release
+	self.Retain = Retain
+	
+	return self
+end
+
+--- @within Ray
+--- @function Draw
+--- @param Origin Vector3
+--- @param End Vector3
+function Gizmo:Draw(Origin: Vector3, End: Vector3)
+	local Ceive = self.Ceive
+	
+	if not Ceive.Enabled then
+		return
+	end
+	
+	if self.Propertys.AlwaysOnTop then
+		Ceive.AOTWireframeHandle:AddLine(Origin, End)
+	else
+		Ceive.WireframeHandle:AddLine(Origin, End)
+	end
+	
+	self.Ceive.ActiveRays += 1
+	
+	self.Ceive.ScheduleCleaning()
+end
+
+--- @within Ray
+--- @function Create
+--- @param Origin Vector3
+--- @param End Vector3
+--- @return {Origin: Vector3, End: Vector3, Color3: Color3, AlwaysOnTop: boolean, Transparency: number}
+function Gizmo:Create(Origin: Vector3, End: Vector3)
+	local PropertyTable = {
+		Origin = Origin,
+		End = End,
+		AlwaysOnTop = self.Propertys.AlwaysOnTop,
+		Transparency = self.Propertys.Transparency,
+		Color3 = self.Propertys.Color3,
+		Enabled = true,
+		Destroy = false,
+	}
+	
+	self.Retain(self, PropertyTable)
+	
+	return PropertyTable
+end
+
+function Gizmo:Update(PropertyTable)
+	local Ceive = self.Ceive
+	
+	Ceive.PushProperty("AlwaysOnTop", PropertyTable.AlwaysOnTop)
+	Ceive.PushProperty("Transparency", PropertyTable.Transparency)
+	Ceive.PushProperty("Color3", PropertyTable.Color3)
+	
+	self:Draw(PropertyTable.Origin, PropertyTable.End)
+end
+
+return Gizmo]]></ProtectedString>
+							<int64 name="SourceAssetId">-1</int64>
+							<BinaryString name="Tags"></BinaryString>
+						</Properties>
+					</Item>
+					<Item class="ModuleScript" referent="RBX29EFB467D4974A2D852DF47E849AB95B">
+						<Properties>
+							<BinaryString name="AttributesSerialize"></BinaryString>
+							<SecurityCapabilities name="Capabilities">0</SecurityCapabilities>
+							<bool name="DefinesCapabilities">false</bool>
+							<Content name="LinkedSource"><null></null></Content>
+							<string name="Name">Sphere</string>
+							<string name="ScriptGuid">{EF579BA9-6BFB-4565-884B-1FD7F024C728}</string>
+							<ProtectedString name="Source"><![CDATA[local Rad90D = math.rad(90)
+
+--- @class Sphere
+--- Renders a wireframe sphere.
+local Gizmo = {}
+Gizmo.__index = Gizmo
+
+function Gizmo.Init(Ceive, Propertys, Request, Release, Retain)
+	local self = setmetatable({}, Gizmo)
+
+	self.Ceive = Ceive
+	self.Propertys = Propertys
+	self.Request = Request
+	self.Release = Release
+	self.Retain = Retain
+
+	return self
+end
+
+--- @within Sphere
+--- @function Draw
+--- @param Transform CFrame
+--- @param Radius number
+--- @param Subdivisions number
+--- @param Angle number
+function Gizmo:Draw(Transform: CFrame, Radius: number, Subdivisions: number, Angle: number)
+	local Ceive = self.Ceive
+
+	if not Ceive.Enabled then
+		return
+	end
+
+	Ceive.Circle:Draw(Transform, Radius, Subdivisions, Angle)
+	Ceive.Circle:Draw(Transform * CFrame.Angles(0, Rad90D, 0), Radius, Subdivisions, Angle)
+	Ceive.Circle:Draw(Transform * CFrame.Angles(Rad90D, 0, 0), Radius, Subdivisions, Angle)
+end
+
+--- @within Sphere
+--- @function Create
+--- @param Transform CFrame
+--- @param Radius number
+--- @param Subdivisions number
+--- @param Angle number
+--- @return {Transform: CFrame, Radius: number, Subdivisions: number, Angle: number, Color3: Color3, AlwaysOnTop: boolean, Transparency: number, Enabled: boolean, Destroy: boolean}
+function Gizmo:Create(Transform: CFrame, Radius: number, Subdivisions: number, Angle: number)
+	local PropertyTable = {
+		Transform = Transform,
+		Radius = Radius,
+		Subdivisions = Subdivisions,
+		Angle = Angle,
+		AlwaysOnTop = self.Propertys.AlwaysOnTop,
+		Transparency = self.Propertys.Transparency,
+		Color3 = self.Propertys.Color3,
+		Enabled = true,
+		Destroy = false,
+	}
+
+	self.Retain(self, PropertyTable)
+
+	return PropertyTable
+end
+
+function Gizmo:Update(PropertyTable)
+	local Ceive = self.Ceive
+
+	Ceive.PushProperty("AlwaysOnTop", PropertyTable.AlwaysOnTop)
+	Ceive.PushProperty("Transparency", PropertyTable.Transparency)
+	Ceive.PushProperty("Color3", PropertyTable.Color3)
+
+	self:Draw(PropertyTable.Transform, PropertyTable.Radius, PropertyTable.Subdivisions, PropertyTable.Angle)
+end
+
+return Gizmo]]></ProtectedString>
+							<int64 name="SourceAssetId">-1</int64>
+							<BinaryString name="Tags"></BinaryString>
+						</Properties>
+					</Item>
+					<Item class="ModuleScript" referent="RBX3ADBBDC97F374F3E82299798A0BFBE81">
+						<Properties>
+							<BinaryString name="AttributesSerialize"></BinaryString>
+							<SecurityCapabilities name="Capabilities">0</SecurityCapabilities>
+							<bool name="DefinesCapabilities">false</bool>
+							<Content name="LinkedSource"><null></null></Content>
+							<string name="Name">VolumeArrow</string>
+							<string name="ScriptGuid">{A3463BC7-376A-4DA3-A5EF-03FA24AC6BF4}</string>
+							<ProtectedString name="Source"><![CDATA[--- @class VolumeArrow
+--- Renders an arrow with a ConeHandleAdornment instead of a wireframe cone.
+local Gizmo = {}
+Gizmo.__index = Gizmo
+
+function Gizmo.Init(Ceive, Propertys, Request, Release, Retain, Register)
+	local self = setmetatable({}, Gizmo)
+
+	self.Ceive = Ceive
+	self.Propertys = Propertys
+	self.Request = Request
+	self.Release = Release
+	self.Retain = Retain
+	self.Register = Register
+
+	return self
+end
+
+--- @within VolumeArrow
+--- @function Draw
+--- @param Origin Vector3
+--- @param End Vector3
+--- @param CylinderRadius number
+--- @param ConeRadius number
+--- @param Length number
+--- @param UseCylinder boolean?
+function Gizmo:Draw(Origin: Vector3, End: Vector3, CylinderRadius: number, ConeRadius: number, Length: number, UseCylinder: boolean?)
+	local Ceive = self.Ceive
+
+	if not Ceive.Enabled then
+		return
+	end
+
+	local ArrowCFrame = CFrame.lookAt(End - (End - Origin).Unit * (Length / 2), End)
+
+	if UseCylinder == true then
+		local BottomCone = ArrowCFrame.Position
+		local CylinderLength = (BottomCone - Origin).Magnitude
+		local CylinderCFrame = CFrame.lookAt( (Origin + BottomCone) / 2, End )
+
+		Ceive.VolumeCylinder:Draw(CylinderCFrame, CylinderRadius, CylinderLength)
+	else
+		Ceive.Ray:Draw(Origin, End)
+	end
+
+	Ceive.VolumeCone:Draw(ArrowCFrame, ConeRadius, Length)
+	self.Ceive.ScheduleCleaning()
+end
+
+--- @within VolumeArrow
+--- @function Create
+--- @param Origin Vector3
+--- @param End Vector3
+--- @param CylinderRadius number
+--- @param ConeRadius number
+--- @param Length number
+--- @param UseCylinder boolean?
+--- @return {Origin: Vector3, End: Vector3, CylinderRadius: number, ConeRadius: number, Length: number,  UseCylinder: boolean?, Color3: Color3, AlwaysOnTop: boolean, Transparency: number, Enabled: boolean, Destroy: boolean}
+function Gizmo:Create(Origin: Vector3, End: Vector3, CylinderRadius: number, ConeRadius: number, Length: number, UseCylinder: boolean?)
+	local PropertyTable = {
+		Origin = Origin,
+		End = End,
+		CylinderRadius = CylinderRadius,
+		ConeRadius = ConeRadius,
+		Length = Length,
+		UseCylinder = UseCylinder,
+		AlwaysOnTop = self.Propertys.AlwaysOnTop,
+		Transparency = self.Propertys.Transparency,
+		Color3 = self.Propertys.Color3,
+		Enabled = true,
+		Destroy = false,
+	}
+
+	self.Retain(self, PropertyTable)
+
+	return PropertyTable
+end
+
+function Gizmo:Update(PropertyTable)
+	local Ceive = self.Ceive
+
+	Ceive.PushProperty("AlwaysOnTop", PropertyTable.AlwaysOnTop)
+	Ceive.PushProperty("Transparency", PropertyTable.Transparency)
+	Ceive.PushProperty("Color3", PropertyTable.Color3)
+
+	self:Draw(PropertyTable.Origin, PropertyTable.End, PropertyTable.Radius, PropertyTable.Length, PropertyTable.UseCylinder)
+end
+
+return Gizmo
+]]></ProtectedString>
+							<int64 name="SourceAssetId">-1</int64>
+							<BinaryString name="Tags"></BinaryString>
+						</Properties>
+					</Item>
+					<Item class="ModuleScript" referent="RBXCB4CFBEFFCD94C409F957A5BAAB45BC5">
+						<Properties>
+							<BinaryString name="AttributesSerialize"></BinaryString>
+							<SecurityCapabilities name="Capabilities">0</SecurityCapabilities>
+							<bool name="DefinesCapabilities">false</bool>
+							<Content name="LinkedSource"><null></null></Content>
+							<string name="Name">VolumeBox</string>
+							<string name="ScriptGuid">{7D39D01F-CE02-4CC7-85E1-40118C6AF946}</string>
+							<ProtectedString name="Source"><![CDATA[local Terrain = workspace.Terrain
+
+--- @class VolumeBox
+--- Renders a BoxHandleAdornment.
+local Gizmo = {}
+Gizmo.__index = Gizmo
+
+function Gizmo.Init(Ceive, Propertys, Request, Release, Retain, Register)
+	local self = setmetatable({}, Gizmo)
+
+	self.Ceive = Ceive
+	self.Propertys = Propertys
+	self.Request = Request
+	self.Release = Release
+	self.Retain = Retain
+	self.Register = Register
+
+	return self
+end
+
+--- @within VolumeBox
+--- @function Draw
+--- @param Transform CFrame
+--- @param Size Vector3
+function Gizmo:Draw(Transform: CFrame, Size: Vector3)
+	local Ceive = self.Ceive
+
+	if not Ceive.Enabled then
+		return
+	end
+
+	local Box = self.Request("BoxHandleAdornment")
+	Box.Color3 = self.Propertys.Color3
+	Box.Transparency = self.Propertys.Transparency
+
+	Box.CFrame = Transform
+	Box.Size = Size
+	Box.AlwaysOnTop = self.Propertys.AlwaysOnTop
+	Box.ZIndex = 1
+	Box.Adornee = Terrain
+	Box.Parent = Terrain
+
+	Ceive.ActiveInstances += 1
+
+	self.Register(Box)
+	self.Ceive.ScheduleCleaning()
+end
+
+--- @within VolumeBox
+--- @function Create
+--- @param Transform CFrame
+--- @param Size Vector3
+--- @return {Transform: CFrame, Size: Vector3, Color3: Color3, AlwaysOnTop: boolean, Transparency: number, Enabled: boolean, Destroy: boolean}
+function Gizmo:Create(Transform: CFrame, Size: Vector3)
+	local PropertyTable = {
+		Transform = Transform,
+		Size = Size,
+		AlwaysOnTop = self.Propertys.AlwaysOnTop,
+		Transparency = self.Propertys.Transparency,
+		Color3 = self.Propertys.Color3,
+		Enabled = true,
+		Destroy = false,
+	}
+
+	self.Retain(self, PropertyTable)
+
+	return PropertyTable
+end
+
+function Gizmo:Update(PropertyTable)
+	local Ceive = self.Ceive
+
+	Ceive.PushProperty("AlwaysOnTop", PropertyTable.AlwaysOnTop)
+	Ceive.PushProperty("Transparency", PropertyTable.Transparency)
+	Ceive.PushProperty("Color3", PropertyTable.Color3)
+
+	self:Draw(PropertyTable.Transform, PropertyTable.Size)
+end
+
+return Gizmo
+]]></ProtectedString>
+							<int64 name="SourceAssetId">-1</int64>
+							<BinaryString name="Tags"></BinaryString>
+						</Properties>
+					</Item>
+					<Item class="ModuleScript" referent="RBXF7EBC9513EB94E848D673320554B6A57">
+						<Properties>
+							<BinaryString name="AttributesSerialize"></BinaryString>
+							<SecurityCapabilities name="Capabilities">0</SecurityCapabilities>
+							<bool name="DefinesCapabilities">false</bool>
+							<Content name="LinkedSource"><null></null></Content>
+							<string name="Name">VolumeCone</string>
+							<string name="ScriptGuid">{561E77C7-EE4D-4A6C-8FD4-80B1C4C9AAAE}</string>
+							<ProtectedString name="Source"><![CDATA[local Terrain = workspace.Terrain
+
+--- @class VolumeCone
+--- Renders a ConeHandleAdornment.
+local Gizmo = {}
+Gizmo.__index = Gizmo
+
+function Gizmo.Init(Ceive, Propertys, Request, Release, Retain, Register)
+	local self = setmetatable({}, Gizmo)
+
+	self.Ceive = Ceive
+	self.Propertys = Propertys
+	self.Request = Request
+	self.Release = Release
+	self.Retain = Retain
+	self.Register = Register
+
+	return self
+end
+
+--- @within VolumeCone
+--- @function Draw
+--- @param Transform CFrame
+--- @param Radius number
+--- @param Length number
+function Gizmo:Draw(Transform: CFrame, Radius: number, Length: number)
+	local Ceive = self.Ceive
+
+	if not Ceive.Enabled then
+		return
+	end
+
+	local Cone = self.Request("ConeHandleAdornment")
+	Cone.Color3 = self.Propertys.Color3
+	Cone.Transparency = self.Propertys.Transparency
+
+	Cone.CFrame = Transform
+	Cone.AlwaysOnTop = self.Propertys.AlwaysOnTop
+	Cone.ZIndex = 1
+	Cone.Height = Length
+	Cone.Radius = Radius
+	Cone.Adornee = Terrain
+	Cone.Parent = Terrain
+
+	Ceive.ActiveInstances += 1
+
+	self.Register(Cone)
+	self.Ceive.ScheduleCleaning()
+end
+
+--- @within VolumeCone
+--- @function Create
+--- @param Transform CFrame
+--- @param Radius number
+--- @param Length number
+--- @return {Transform: CFrame, Radius: number, Length: number, Color3: Color3, AlwaysOnTop: boolean, Transparency: number, Enabled: boolean, Destroy: boolean}
+function Gizmo:Create(Transform: CFrame, Radius: number, Length: number)
+	local PropertyTable = {
+		Transform = Transform,
+		Radius = Radius,
+		Length = Length,
+		AlwaysOnTop = self.Propertys.AlwaysOnTop,
+		Transparency = self.Propertys.Transparency,
+		Color3 = self.Propertys.Color3,
+		Enabled = true,
+		Destroy = false,
+	}
+
+	self.Retain(self, PropertyTable)
+
+	return PropertyTable
+end
+
+function Gizmo:Update(PropertyTable)
+	local Ceive = self.Ceive
+
+	Ceive.PushProperty("AlwaysOnTop", PropertyTable.AlwaysOnTop)
+	Ceive.PushProperty("Transparency", PropertyTable.Transparency)
+	Ceive.PushProperty("Color3", PropertyTable.Color3)
+
+	self:Draw(PropertyTable.Transform, PropertyTable.Radius, PropertyTable.Length)
+end
+
+return Gizmo
+]]></ProtectedString>
+							<int64 name="SourceAssetId">-1</int64>
+							<BinaryString name="Tags"></BinaryString>
+						</Properties>
+					</Item>
+					<Item class="ModuleScript" referent="RBX9A64D23DFDB54CD9BCEF1B596AF157F9">
+						<Properties>
+							<BinaryString name="AttributesSerialize"></BinaryString>
+							<SecurityCapabilities name="Capabilities">0</SecurityCapabilities>
+							<bool name="DefinesCapabilities">false</bool>
+							<Content name="LinkedSource"><null></null></Content>
+							<string name="Name">VolumeCylinder</string>
+							<string name="ScriptGuid">{30AEC92B-16D5-4A6E-BEBC-632AD50E681E}</string>
+							<ProtectedString name="Source"><![CDATA[local Terrain = workspace.Terrain
+
+--- @class VolumeCylinder
+--- Renders a CylinderHandleAdornment.
+local Gizmo = {}
+Gizmo.__index = Gizmo
+
+function Gizmo.Init(Ceive, Propertys, Request, Release, Retain, Register)
+	local self = setmetatable({}, Gizmo)
+
+	self.Ceive = Ceive
+	self.Propertys = Propertys
+	self.Request = Request
+	self.Release = Release
+	self.Retain = Retain
+	self.Register = Register
+
+	return self
+end
+
+--- @within VolumeCylinder
+--- @function Draw
+--- @param Transform CFrame
+--- @param Radius number
+--- @param Length number
+--- @param InnerRadius number?
+--- @param Angle number?
+function Gizmo:Draw(Transform: CFrame, Radius: number, Length: number, InnerRadius: number?, Angle: number?)
+	local Ceive = self.Ceive
+
+	if not Ceive.Enabled then
+		return
+	end
+
+	local Cylinder = self.Request("CylinderHandleAdornment")
+	Cylinder.Color3 = self.Propertys.Color3
+	Cylinder.Transparency = self.Propertys.Transparency
+
+	Cylinder.CFrame = Transform
+	Cylinder.Height = Length
+	Cylinder.Radius = Radius
+	Cylinder.InnerRadius = InnerRadius or 0
+	Cylinder.Angle = Angle or 360
+	Cylinder.AlwaysOnTop = self.Propertys.AlwaysOnTop
+	Cylinder.ZIndex = 1
+	Cylinder.Adornee = Terrain
+	Cylinder.Parent = Terrain
+
+	Ceive.ActiveInstances += 1
+
+	self.Register(Cylinder)
+	self.Ceive.ScheduleCleaning()
+end
+
+--- @within VolumeCylinder
+--- @function Create
+--- @param Transform CFrame
+--- @param Radius number
+--- @param Length number
+--- @param InnerRadius number?
+--- @param Angle number?
+--- @return {Transform: CFrame, Radius: number, Length: number, InnerRadius: number?, Angle: number?, Color3: Color3, AlwaysOnTop: boolean, Transparency: number, Enabled: boolean, Destroy: boolean}
+function Gizmo:Create(Transform: CFrame, Radius: number, Length: number, InnerRadius: number?, Angle: number?)
+	local PropertyTable = {
+		Transform = Transform,
+		Radius = Radius,
+		Length = Length,
+		InnerRadius = InnerRadius or 0,
+		Angle = Angle or 360,
+		AlwaysOnTop = self.Propertys.AlwaysOnTop,
+		Transparency = self.Propertys.Transparency,
+		Color3 = self.Propertys.Color3,
+		Enabled = true,
+		Destroy = false,
+	}
+
+	self.Retain(self, PropertyTable)
+
+	return PropertyTable
+end
+
+function Gizmo:Update(PropertyTable)
+	local Ceive = self.Ceive
+
+	Ceive.PushProperty("AlwaysOnTop", PropertyTable.AlwaysOnTop)
+	Ceive.PushProperty("Transparency", PropertyTable.Transparency)
+	Ceive.PushProperty("Color3", PropertyTable.Color3)
+
+	self:Draw(PropertyTable.Transform, PropertyTable.Radius, PropertyTable.Length, PropertyTable.InnerRadius, PropertyTable.Angle)
+end
+
+return Gizmo
+]]></ProtectedString>
+							<int64 name="SourceAssetId">-1</int64>
+							<BinaryString name="Tags"></BinaryString>
+						</Properties>
+					</Item>
+					<Item class="ModuleScript" referent="RBX6B7934555908405C8AAF6F9AC584FA37">
+						<Properties>
+							<BinaryString name="AttributesSerialize"></BinaryString>
+							<SecurityCapabilities name="Capabilities">0</SecurityCapabilities>
+							<bool name="DefinesCapabilities">false</bool>
+							<Content name="LinkedSource"><null></null></Content>
+							<string name="Name">VolumeSphere</string>
+							<string name="ScriptGuid">{6EF029F5-A8AA-4505-9CBC-74627DF846C4}</string>
+							<ProtectedString name="Source"><![CDATA[local Terrain = workspace.Terrain
+
+--- @class VolumeSphere
+--- Renders a SphereHandleAdornment.
+local Gizmo = {}
+Gizmo.__index = Gizmo
+
+function Gizmo.Init(Ceive, Propertys, Request, Release, Retain, Register)
+	local self = setmetatable({}, Gizmo)
+
+	self.Ceive = Ceive
+	self.Propertys = Propertys
+	self.Request = Request
+	self.Release = Release
+	self.Retain = Retain
+	self.Register = Register
+
+	return self
+end
+
+--- @within VolumeSphere
+--- @function Draw
+--- @param Transform CFrame
+--- @param Radius number
+function Gizmo:Draw(Transform: CFrame, Radius: number)
+	local Ceive = self.Ceive
+
+	if not Ceive.Enabled then
+		return
+	end
+
+	local Sphere = self.Request("SphereHandleAdornment")
+	Sphere.Color3 = self.Propertys.Color3
+	Sphere.Transparency = self.Propertys.Transparency
+
+	Sphere.CFrame = Transform
+	Sphere.Radius = Radius
+	Sphere.AlwaysOnTop = self.Propertys.AlwaysOnTop
+	Sphere.ZIndex = 1
+	Sphere.Adornee = Terrain
+	Sphere.Parent = Terrain
+
+	Ceive.ActiveInstances += 1
+
+	self.Register(Sphere)
+	self.Ceive.ScheduleCleaning()
+end
+
+--- @within VolumeSphere
+--- @function Create
+--- @param Transform CFrame
+--- @param Radius number
+--- @return {Transform: CFrame, Radius: number, Color3: Color3, AlwaysOnTop: boolean, Transparency: number, Enabled: boolean, Destroy: boolean}
+function Gizmo:Create(Transform: CFrame, Radius: number)
+	local PropertyTable = {
+		Transform = Transform,
+		Radius = Radius,
+		AlwaysOnTop = self.Propertys.AlwaysOnTop,
+		Transparency = self.Propertys.Transparency,
+		Color3 = self.Propertys.Color3,
+		Enabled = true,
+		Destroy = false,
+	}
+
+	self.Retain(self, PropertyTable)
+
+	return PropertyTable
+end
+
+function Gizmo:Update(PropertyTable)
+	local Ceive = self.Ceive
+
+	Ceive.PushProperty("AlwaysOnTop", PropertyTable.AlwaysOnTop)
+	Ceive.PushProperty("Transparency", PropertyTable.Transparency)
+	Ceive.PushProperty("Color3", PropertyTable.Color3)
+
+	self:Draw(PropertyTable.Transform, PropertyTable.Radius)
+end
+
+return Gizmo
+]]></ProtectedString>
+							<int64 name="SourceAssetId">-1</int64>
+							<BinaryString name="Tags"></BinaryString>
+						</Properties>
+					</Item>
+					<Item class="ModuleScript" referent="RBX56ABCB8CDBCF4C119B8350542FB927D5">
+						<Properties>
+							<BinaryString name="AttributesSerialize"></BinaryString>
+							<SecurityCapabilities name="Capabilities">0</SecurityCapabilities>
+							<bool name="DefinesCapabilities">false</bool>
+							<Content name="LinkedSource"><null></null></Content>
+							<string name="Name">Wedge</string>
+							<string name="ScriptGuid">{A5D1EB71-6438-40B4-94A5-0A3963561898}</string>
+							<ProtectedString name="Source"><![CDATA[--- @class Wedge
+--- Renders a wireframe wedge.
+local Gizmo = {}
+Gizmo.__index = Gizmo
+
+function Gizmo.Init(Ceive, Propertys, Request, Release, Retain)
+	local self = setmetatable({}, Gizmo)
+
+	self.Ceive = Ceive
+	self.Propertys = Propertys
+	self.Request = Request
+	self.Release = Release
+	self.Retain = Retain
+
+	return self
+end
+
+--- @within Wedge
+--- @function Draw
+--- @param Transform CFrame
+--- @param Size Vector3
+--- @param DrawTriangles boolean?
+function Gizmo:Draw(Transform: CFrame, Size: Vector3, DrawTriangles: boolean)
+	local Ceive = self.Ceive
+
+	if not Ceive.Enabled then
+		return
+	end
+
+	local Position = Transform.Position
+	local Uv = Transform.UpVector
+	local Rv = Transform.RightVector
+	local Lv = Transform.LookVector
+	local sO2 = Size / 2
+	local sUv = Uv * sO2.Y
+	local sRv = Rv * sO2.X
+	local sLv = Lv * sO2.Z
+
+	local YTopLeft
+	local YTopRight
+
+	local ZBottomLeft
+	local ZBottomRight
+
+	local function CalculateYFace(lUv, lRv, lLv)
+		local TopLeft = Position + (lUv - lRv + lLv)
+		local TopRight = Position + (lUv + lRv + lLv)
+		local BottomLeft = Position + (lUv - lRv - lLv)
+		local BottomRight = Position + (lUv + lRv - lLv)
+
+		YTopLeft = TopLeft
+		YTopRight = TopRight
+
+		Ceive.Ray:Draw(TopLeft, TopRight)
+		Ceive.Ray:Draw(TopLeft, BottomLeft)
+
+		Ceive.Ray:Draw(TopRight, BottomRight)
+		if DrawTriangles ~= false then
+			Ceive.Ray:Draw(TopRight, BottomLeft)
+		end
+
+		Ceive.Ray:Draw(BottomLeft, BottomRight)
+	end
+
+	local function CalculateZFace(lUv, lRv, lLv)
+		local TopLeft = Position + (lUv - lRv + lLv)
+		local TopRight = Position + (lUv + lRv + lLv)
+		local BottomLeft = Position + (-lUv - lRv + lLv)
+		local BottomRight = Position + (-lUv + lRv + lLv)
+
+		ZBottomLeft = TopLeft
+		ZBottomRight = TopRight
+
+		Ceive.Ray:Draw(TopLeft, TopRight)
+		Ceive.Ray:Draw(TopLeft, BottomLeft)
+
+		Ceive.Ray:Draw(TopRight, BottomRight)
+		if DrawTriangles ~= false then
+			Ceive.Ray:Draw(TopRight, BottomLeft)
+		end
+
+		Ceive.Ray:Draw(BottomLeft, BottomRight)
+	end
+
+	CalculateYFace(-sUv, sRv, sLv)
+
+	CalculateZFace(sUv, sRv, -sLv)
+
+	Ceive.Ray:Draw(YTopLeft, ZBottomLeft)
+	Ceive.Ray:Draw(YTopRight, ZBottomRight)
+	if DrawTriangles ~= false then
+		Ceive.Ray:Draw(YTopRight, ZBottomLeft)
+	end
+end
+
+--- @within Wedge
+--- @function Create
+--- @param Transform CFrame
+--- @param Size Vector3
+--- @param DrawTriangles boolean?
+--- @return {Transform: CFrame, Size: Vector3, DrawTriangles: boolean, Color3: Color3, AlwaysOnTop: boolean, Transparency: number, Enabled: boolean, Destroy: boolean}
+function Gizmo:Create(Transform: CFrame, Size: Vector3, DrawTriangles: boolean)
+	local PropertyTable = {
+		Transform = Transform,
+		Size = Size,
+		DrawTriangles = DrawTriangles,
+		AlwaysOnTop = self.Propertys.AlwaysOnTop,
+		Transparency = self.Propertys.Transparency,
+		Color3 = self.Propertys.Color3,
+		Enabled = true,
+		Destroy = false,
+	}
+
+	self.Retain(self, PropertyTable)
+
+	return PropertyTable
+end
+
+function Gizmo:Update(PropertyTable)
+	local Ceive = self.Ceive
+
+	Ceive.PushProperty("AlwaysOnTop", PropertyTable.AlwaysOnTop)
+	Ceive.PushProperty("Transparency", PropertyTable.Transparency)
+	Ceive.PushProperty("Color3", PropertyTable.Color3)
+
+	self:Draw(PropertyTable.Transform, PropertyTable.Size, PropertyTable.DrawTriangles)
+end
+
+return Gizmo]]></ProtectedString>
+							<int64 name="SourceAssetId">-1</int64>
+							<BinaryString name="Tags"></BinaryString>
+						</Properties>
+					</Item>
+					<Item class="ModuleScript" referent="RBXBE6439C4BBEE4CE091D0178B29653C8D">
+						<Properties>
+							<BinaryString name="AttributesSerialize"></BinaryString>
+							<SecurityCapabilities name="Capabilities">0</SecurityCapabilities>
+							<bool name="DefinesCapabilities">false</bool>
+							<Content name="LinkedSource"><null></null></Content>
+							<string name="Name">Line</string>
+							<string name="ScriptGuid">{9B72050C-C845-4D2E-816B-95525565A27F}</string>
+							<ProtectedString name="Source"><![CDATA[--- @class Line
+--- Renders a line at a given CFrame.
+local Gizmo = {}
+Gizmo.__index = Gizmo
+
+function Gizmo.Init(Ceive, Propertys, Request, Release, Retain)
+	local self = setmetatable({}, Gizmo)
+
+	self.Ceive = Ceive
+	self.Propertys = Propertys
+	self.Request = Request
+	self.Release = Release
+	self.Retain = Retain
+
+	return self
+end
+
+--- @within Line
+--- @function Draw
+--- @param Transform CFrame
+--- @param Length number
+function Gizmo:Draw(Transform: CFrame, Length: number)
+	local Ceive = self.Ceive
+
+	if not Ceive.Enabled then
+		return
+	end
+
+	local Origin = Transform.Position + (Transform.LookVector * (-Length / 2))
+    local End = Transform.Position + (Transform.LookVector * (Length / 2))
+
+    Ceive.Ray:Draw(Origin, End)
+end
+
+--- @within Line
+--- @function Create
+--- @param Transform CFrame
+--- @param Length number
+--- @return {Transform: CFrame, Length: number, Color3: Color3, AlwaysOnTop: boolean, Transparency: number}
+function Gizmo:Create(Transform: CFrame, Length: number)
+	local PropertyTable = {
+		Transform = Transform,
+		Length = Length,
+		AlwaysOnTop = self.Propertys.AlwaysOnTop,
+		Transparency = self.Propertys.Transparency,
+		Color3 = self.Propertys.Color3,
+		Enabled = true,
+		Destroy = false,
+	}
+
+	self.Retain(self, PropertyTable)
+
+	return PropertyTable
+end
+
+function Gizmo:Update(PropertyTable)
+	local Ceive = self.Ceive
+
+	Ceive.PushProperty("AlwaysOnTop", PropertyTable.AlwaysOnTop)
+	Ceive.PushProperty("Transparency", PropertyTable.Transparency)
+	Ceive.PushProperty("Color3", PropertyTable.Color3)
+
+	self:Draw(PropertyTable.Transform, PropertyTable.Length)
+end
+
+return Gizmo
+]]></ProtectedString>
+							<int64 name="SourceAssetId">-1</int64>
+							<BinaryString name="Tags"></BinaryString>
+						</Properties>
+					</Item>
+					<Item class="ModuleScript" referent="RBX9091B141CE86426BBF17E3ED8E31A45C">
+						<Properties>
+							<BinaryString name="AttributesSerialize"></BinaryString>
+							<SecurityCapabilities name="Capabilities">0</SecurityCapabilities>
+							<bool name="DefinesCapabilities">false</bool>
+							<Content name="LinkedSource"><null></null></Content>
+							<string name="Name">Plane</string>
+							<string name="ScriptGuid">{1DFC08AE-096F-4261-8BF1-83D91611B76D}</string>
+							<ProtectedString name="Source"><![CDATA[--- @class Plane
+--- Renders a wireframe plane.
+local Gizmo = {}
+Gizmo.__index = Gizmo
+
+function Gizmo.Init(Ceive, Propertys, Request, Release, Retain)
+	local self = setmetatable({}, Gizmo)
+
+	self.Ceive = Ceive
+	self.Propertys = Propertys
+	self.Request = Request
+	self.Release = Release
+	self.Retain = Retain
+
+	return self
+end
+
+--- @within Plane
+--- @function Draw
+--- @param Position Vector3
+--- @param Normal Vector3
+--- @param Size Vector3
+function Gizmo:Draw(Position: Vector3, Normal: Vector3, Size: Vector3)
+	local Ceive = self.Ceive
+
+	if not Ceive.Enabled then
+		return
+	end
+
+    Size *= Vector3.new(1, 1, 0)
+
+    local Transform = CFrame.lookAt(Position, Position + Normal)
+
+	local Uv = Transform.UpVector
+	local Rv = Transform.RightVector
+	local Lv = Transform.LookVector
+	local sO2 = Size / 2
+	local sUv = Uv * sO2.Y
+	local sRv = Rv * sO2.X
+	local sLv = Lv * sO2.Z
+
+	local function CalculateZFace(lUv, lRv, lLv)
+		local TopLeft = Position + (lUv - lRv + lLv)
+		local TopRight = Position + (lUv + lRv + lLv)
+		local BottomLeft = Position + (-lUv - lRv + lLv)
+		local BottomRight = Position + (-lUv + lRv + lLv)
+
+		Ceive.Ray:Draw(TopLeft, TopRight)
+		Ceive.Ray:Draw(TopLeft, BottomLeft)
+
+		Ceive.Ray:Draw(TopRight, BottomRight)
+		Ceive.Ray:Draw(TopRight, BottomLeft)
+
+		Ceive.Ray:Draw(BottomLeft, BottomRight)
+	end
+
+	CalculateZFace(sUv, sRv, sLv)
+end
+
+--- @within Plane
+--- @function Create
+--- @param Position Vector3
+--- @param Normal Vector3
+--- @param Size Vector3
+--- @return {Position: Vector3, Normal: Vector3, Size: Vector3, DrawTriangles: boolean, Color3: Color3, AlwaysOnTop: boolean, Transparency: number, Enabled: boolean, Destroy: boolean}
+function Gizmo:Create(Position: Vector3, Normal: Vector3, Size: Vector3)
+	local PropertyTable = {
+		Position = Position,
+		Normal = Normal,
+        Size = Size,
+		AlwaysOnTop = self.Propertys.AlwaysOnTop,
+		Transparency = self.Propertys.Transparency,
+		Color3 = self.Propertys.Color3,
+		Enabled = true,
+		Destroy = false,
+	}
+
+	self.Retain(self, PropertyTable)
+
+	return PropertyTable
+end
+
+function Gizmo:Update(PropertyTable)
+	local Ceive = self.Ceive
+
+	Ceive.PushProperty("AlwaysOnTop", PropertyTable.AlwaysOnTop)
+	Ceive.PushProperty("Transparency", PropertyTable.Transparency)
+	Ceive.PushProperty("Color3", PropertyTable.Color3)
+
+	self:Draw(PropertyTable.Position, PropertyTable.Normal, PropertyTable.Size)
+end
+
+return Gizmo]]></ProtectedString>
+							<int64 name="SourceAssetId">-1</int64>
+							<BinaryString name="Tags"></BinaryString>
+						</Properties>
+					</Item>
+					<Item class="ModuleScript" referent="RBX5D322AE353B14BAEAFB991369A8E6755">
+						<Properties>
+							<BinaryString name="AttributesSerialize"></BinaryString>
+							<SecurityCapabilities name="Capabilities">0</SecurityCapabilities>
+							<bool name="DefinesCapabilities">false</bool>
+							<Content name="LinkedSource"><null></null></Content>
+							<string name="Name">Text</string>
+							<string name="ScriptGuid">{648DFE84-6551-4987-BF5C-DF4C5F1AD901}</string>
+							<ProtectedString name="Source"><![CDATA[--- @class Text
+--- Renders text at a position with a size in pixels.
+local DROP_SHADOW = true
+local OFFSET_PERCENTAGE = 0.00175
+
+local Camera = workspace.CurrentCamera
+
+local Gizmo = {}
+Gizmo.__index = Gizmo
+
+function Gizmo.Init(Ceive, Propertys, Request, Release, Retain)
+	local self = setmetatable({}, Gizmo)
+
+	self.Ceive = Ceive
+	self.Propertys = Propertys
+	self.Request = Request
+	self.Release = Release
+	self.Retain = Retain
+
+	return self
+end
+
+--- @within Text
+--- @function Draw
+--- @param Origin Vector3
+--- @param Text string
+--- @param Size number?
+function Gizmo:Draw(Origin: Vector3, Text: string, Size: number?)
+	local Ceive = self.Ceive
+
+	if not Ceive.Enabled then
+		return
+	end
+
+	if self.Propertys.AlwaysOnTop then
+		if DROP_SHADOW then
+			local DistanceToCamera = (Origin - Camera.CFrame.Position).Magnitude
+			local PrevColor = Ceive.PopProperty("Color3")
+
+			Ceive.PushProperty("Color3", Color3.new())
+			local Offset = -(Vector3.xAxis + Vector3.yAxis).Unit
+			Ceive.AOTWireframeHandle:AddText(Origin + Offset * (DistanceToCamera * OFFSET_PERCENTAGE), Text, Size)
+			Ceive.PushProperty("Color3", PrevColor)
+		end
+
+		Ceive.AOTWireframeHandle:AddText(Origin, Text, Size)
+	else
+		if DROP_SHADOW then
+			local DistanceToCamera = (Origin - Camera.CFrame.Position).Magnitude
+			local PrevColor = Ceive.PopProperty("Color3")
+
+			Ceive.PushProperty("Color3", Color3.new())
+			local Offset = -(Vector3.xAxis + Vector3.yAxis).Unit
+			Ceive.WireframeHandle:AddText(Origin + Offset * (DistanceToCamera * OFFSET_PERCENTAGE), Text, Size)
+			Ceive.PushProperty("Color3", PrevColor)
+		end
+
+		Ceive.WireframeHandle:AddText(Origin, Text, Size)
+	end
+
+	-- Should text count to active rays?
+	--self.Ceive.ActiveRays += 1
+
+	self.Ceive.ScheduleCleaning()
+end
+
+--- @within Text
+--- @function Create
+--- @param Origin Vector3
+--- @param Text string
+--- @param Size number?
+--- @return {Origin: Vector3, Text: string, Size: number?, Color3: Color3, AlwaysOnTop: boolean, Transparency: number}
+function Gizmo:Create(Origin: Vector3, Text: string, Size: number?)
+	local PropertyTable = {
+		Origin = Origin,
+		Text = Text,
+		Size = Size,
+		AlwaysOnTop = self.Propertys.AlwaysOnTop,
+		Transparency = self.Propertys.Transparency,
+		Color3 = self.Propertys.Color3,
+		Enabled = true,
+		Destroy = false,
+	}
+
+	self.Retain(self, PropertyTable)
+
+	return PropertyTable
+end
+
+function Gizmo:Update(PropertyTable)
+	local Ceive = self.Ceive
+
+	Ceive.PushProperty("AlwaysOnTop", PropertyTable.AlwaysOnTop)
+	Ceive.PushProperty("Transparency", PropertyTable.Transparency)
+	Ceive.PushProperty("Color3", PropertyTable.Color3)
+
+	self:Draw(PropertyTable.Origin, PropertyTable.Text, PropertyTable.Size)
+end
+
+return Gizmo
+]]></ProtectedString>
+							<int64 name="SourceAssetId">-1</int64>
+							<BinaryString name="Tags"></BinaryString>
+						</Properties>
+					</Item>
+					<Item class="ModuleScript" referent="RBXCF161F954061419A8F0947CBEB230023">
+						<Properties>
+							<BinaryString name="AttributesSerialize"></BinaryString>
+							<SecurityCapabilities name="Capabilities">0</SecurityCapabilities>
+							<bool name="DefinesCapabilities">false</bool>
+							<Content name="LinkedSource"><null></null></Content>
+							<string name="Name">CFrame</string>
+							<string name="ScriptGuid">{B1CD8D81-61D6-4DA9-99C9-EE3537BC43B1}</string>
+							<ProtectedString name="Source"><![CDATA[--- @class CFrame
+--- Draws a cframe axis' with a provided cframe and scale
+local Gizmo = {}
+Gizmo.__index = Gizmo
+
+function Gizmo.Init(Ceive, Propertys, Request, Release, Retain)
+	local self = setmetatable({}, Gizmo)
+
+	self.Ceive = Ceive
+	self.Propertys = Propertys
+	self.Request = Request
+	self.Release = Release
+	self.Retain = Retain
+
+	return self
+end
+
+--- @within CFrame
+--- @function Draw
+--- @param Transform CFrame
+--- @param Scale number
+function Gizmo:Draw(Transform: CFrame, Scale: number)
+	local Ceive = self.Ceive
+
+	if not Ceive.Enabled then
+		return
+	end
+
+	local FORWARD_COLOR = Color3.new(0, 0, 1)
+	local UP_COLOR = Color3.new(0, 1, 0)
+	local RIGHT_COLOR = Color3.new(1, 0, 0)
+
+	local Origin = Transform.Position
+	local Up = Transform.UpVector
+	local Right = Transform.RightVector
+	local Forward = Transform.LookVector
+
+	local PreviousColor = self.Ceive.PopProperty("Color3")
+
+	self.Ceive.PushProperty("Color3", UP_COLOR)
+	self.Ceive.Arrow:Draw(Origin, Origin + Up * Scale, 0.05, 0.15, 3)
+	self.Ceive.PushProperty("Color3", RIGHT_COLOR)
+	self.Ceive.Arrow:Draw(Origin, Origin + Right * Scale, 0.05, 0.15, 3)
+	self.Ceive.PushProperty("Color3", FORWARD_COLOR)
+	self.Ceive.Arrow:Draw(Origin, Origin + Forward * Scale, 0.05, 0.15, 3)
+
+	self.Ceive.PushProperty("Color3", PreviousColor)
+end
+
+--- @within CFrame
+--- @function Create
+--- @param Transform CFrame
+--- @param Scale number
+--- @return {Transform: CFrame, Scale: number, AlwaysOnTop: boolean, Transparency: number}
+function Gizmo:Create(Transform: CFrame, Scale: number)
+	local PropertyTable = {
+		Transform = Transform,
+		Scale = Scale,
+		AlwaysOnTop = self.Propertys.AlwaysOnTop,
+		Transparency = self.Propertys.Transparency,
+		Enabled = true,
+		Destroy = false,
+	}
+
+	self.Retain(self, PropertyTable)
+
+	return PropertyTable
+end
+
+function Gizmo:Update(PropertyTable)
+	local Ceive = self.Ceive
+
+	Ceive.PushProperty("AlwaysOnTop", PropertyTable.AlwaysOnTop)
+	Ceive.PushProperty("Transparency", PropertyTable.Transparency)
+
+	self:Draw(PropertyTable.Origin, PropertyTable.End)
+end
+
+return Gizmo
+]]></ProtectedString>
+							<int64 name="SourceAssetId">-1</int64>
+							<BinaryString name="Tags"></BinaryString>
+						</Properties>
+					</Item>
+					<Item class="ModuleScript" referent="RBX0A7BFB1989B547C380A9E660CD93AD70">
+						<Properties>
+							<BinaryString name="AttributesSerialize"></BinaryString>
+							<SecurityCapabilities name="Capabilities">0</SecurityCapabilities>
+							<bool name="DefinesCapabilities">false</bool>
+							<Content name="LinkedSource"><null></null></Content>
+							<string name="Name">RoundedFrustum</string>
+							<string name="ScriptGuid">{9E9E8610-4549-433C-8427-4DA8DD6BD8E0}</string>
+							<ProtectedString name="Source"><![CDATA[--- @class RoundedFrustum
+--- Draws a capsule with different end radii
+local Rad180D = math.rad(180)
+
+local Gizmo = {}
+Gizmo.__index = Gizmo
+
+function Gizmo.Init(Ceive, Propertys, Request, Release, Retain)
+	local self = setmetatable({}, Gizmo)
+
+	self.Ceive = Ceive
+	self.Propertys = Propertys
+	self.Request = Request
+	self.Release = Release
+	self.Retain = Retain
+
+	return self
+end
+
+--- @within RoundedFrustum
+--- @function Draw
+--- @param Transform CFrame
+--- @param Radius0 number
+--- @param Radius1 number
+--- @param Length number
+--- @param Subdivisions number
+function Gizmo:Draw(Transform: CFrame, Radius0: number, Radius1: number, Length: number, Subdivisions: number)
+	local Ceive = self.Ceive
+
+	if not Ceive.Enabled then
+		return
+	end
+
+	-- Draw top and bottom of cylinder
+	local TopOfCylinder = Transform.Position + (Transform.UpVector * (Length / 2))
+	local BottomOfCylinder = Transform.Position - (Transform.UpVector * (Length / 2))
+
+	TopOfCylinder = CFrame.lookAt(TopOfCylinder, TopOfCylinder + Transform.UpVector)
+	BottomOfCylinder = CFrame.lookAt(BottomOfCylinder, BottomOfCylinder - Transform.UpVector)
+
+	-- Draw Cylinder Lines
+
+	local AnglePerChunk = math.floor(360 / Subdivisions)
+
+	local LastTop
+	local LastBottom
+
+	local FirstTop
+	local FirstBottom
+
+	for i = 0, 360, AnglePerChunk do
+		local XMagnitude0 = math.sin(math.rad(i)) * Radius0
+		local YMagnitude0 = math.cos(math.rad(i)) * Radius0
+
+		local XMagnitude1 = math.sin(math.rad(i)) * Radius1
+		local YMagnitude1 = math.cos(math.rad(i)) * Radius1
+
+		local TopVertexOffset = (Transform.LookVector * YMagnitude1) + (Transform.RightVector * XMagnitude1)
+		local BottomVertexOffset = (Transform.LookVector * YMagnitude0) + (Transform.RightVector * XMagnitude0)
+		local TopVertexPosition = TopOfCylinder.Position + TopVertexOffset
+		local BottomVertexPosition = BottomOfCylinder.Position + BottomVertexOffset
+
+		Ceive.Ray:Draw(TopVertexPosition, BottomVertexPosition)
+
+		Ceive.Circle:Draw(
+			CFrame.new(TopOfCylinder.Position) * Transform.Rotation * CFrame.Angles(0, math.rad(i), 0),
+			Radius1,
+			Subdivisions / 2,
+			90,
+			false
+		)
+		Ceive.Circle:Draw(
+			CFrame.new(BottomOfCylinder.Position) * Transform.Rotation * CFrame.Angles(Rad180D, math.rad(i), 0),
+			Radius0,
+			Subdivisions / 2,
+			90,
+			false
+		)
+
+		if not LastTop then
+			LastTop = TopVertexPosition
+			LastBottom = BottomVertexPosition
+
+			FirstTop = TopVertexPosition
+			FirstBottom = BottomVertexPosition
+
+			continue
+		end
+
+		Ceive.Ray:Draw(LastTop, TopVertexPosition)
+		Ceive.Ray:Draw(LastBottom, BottomVertexPosition)
+
+		LastTop = TopVertexPosition
+		LastBottom = BottomVertexPosition
+	end
+
+	Ceive.Ray:Draw(LastTop, FirstTop)
+	Ceive.Ray:Draw(LastBottom, FirstBottom)
+end
+
+--- @within RoundedFrustum
+--- @function Draw
+--- @param Transform CFrame
+--- @param Radius0 number
+--- @param Radius1 number
+--- @param Length number
+--- @param Subdivisions number
+--- @return {Transform: CFrame, Radius0: number, Radius1: number, Length: number, Subdivisions: number, Color3: Color3, AlwaysOnTop: boolean, Transparency: number}
+function Gizmo:Create(Transform: CFrame, Radius0: number, Radius1: number, Length: number, Subdivisions: number)
+	local PropertyTable = {
+		Transform = Transform,
+		Radius0 = Radius0,
+		Radius1 = Radius1,
+		Length = Length,
+		Subdivisions = Subdivisions,
+		AlwaysOnTop = self.Propertys.AlwaysOnTop,
+		Transparency = self.Propertys.Transparency,
+		Color3 = self.Propertys.Color3,
+		Enabled = true,
+		Destroy = false,
+	}
+
+	self.Retain(self, PropertyTable)
+
+	return PropertyTable
+end
+
+function Gizmo:Update(PropertyTable)
+	local Ceive = self.Ceive
+
+	Ceive.PushProperty("AlwaysOnTop", PropertyTable.AlwaysOnTop)
+	Ceive.PushProperty("Transparency", PropertyTable.Transparency)
+	Ceive.PushProperty("Color3", PropertyTable.Color3)
+
+	self:Draw(PropertyTable.Transform, PropertyTable.Radius, PropertyTable.Length, PropertyTable.Subdivisions)
+end
+
+return Gizmo
+]]></ProtectedString>
+							<int64 name="SourceAssetId">-1</int64>
+							<BinaryString name="Tags"></BinaryString>
+						</Properties>
+					</Item>
+				</Item>
+			</Item>
+			<Item class="Frame" referent="RBX4D6D0A98C7D143FEA1B039F43AADA698">
 				<Properties>
 					<bool name="Active">false</bool>
 					<Vector2 name="AnchorPoint">
@@ -14839,50 +17977,6 @@ return module
 					<BinaryString name="Tags"></BinaryString>
 					<bool name="Visible">true</bool>
 					<int name="ZIndex">1</int>
-				</Properties>
-			</Item>
-			<Item class="ConeHandleAdornment" referent="RBX4EA10AD6B32D48F5B2F265D6EDFBC413">
-				<Properties>
-					<token name="AdornCullingMode">0</token>
-					<Ref name="Adornee">RBX916E117F14444EA49E9BC69A2FF19050</Ref>
-					<bool name="AlwaysOnTop">false</bool>
-					<BinaryString name="AttributesSerialize"></BinaryString>
-					<CoordinateFrame name="CFrame">
-						<X>0</X>
-						<Y>0</Y>
-						<Z>0</Z>
-						<R00>1</R00>
-						<R01>0</R01>
-						<R02>0</R02>
-						<R10>0</R10>
-						<R11>1</R11>
-						<R12>0</R12>
-						<R20>0</R20>
-						<R21>0</R21>
-						<R22>1</R22>
-					</CoordinateFrame>
-					<SecurityCapabilities name="Capabilities">0</SecurityCapabilities>
-					<Color3 name="Color3">
-						<R>0.674509823</R>
-						<G>0</G>
-						<B>0</B>
-					</Color3>
-					<bool name="DefinesCapabilities">false</bool>
-					<float name="Height">1000000</float>
-					<bool name="Hollow">false</bool>
-					<string name="Name">ConeHandleAdornment</string>
-					<float name="Radius">0.5</float>
-					<token name="Shading">0</token>
-					<Vector3 name="SizeRelativeOffset">
-						<X>0</X>
-						<Y>0</Y>
-						<Z>0</Z>
-					</Vector3>
-					<int64 name="SourceAssetId">-1</int64>
-					<BinaryString name="Tags"></BinaryString>
-					<float name="Transparency">0</float>
-					<bool name="Visible">true</bool>
-					<int name="ZIndex">-1</int>
 				</Properties>
 			</Item>
 		</Item>
